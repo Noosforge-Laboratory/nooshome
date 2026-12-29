@@ -91,7 +91,34 @@ class Lan(AppCase):
         q = urllib.request.Request(f"https://127.0.0.1:{p}/api/login", json.dumps({"name": "boss", "password": PW}).encode(), {"Origin": f"https://127.0.0.1:{p}", "Content-Type": "application/json"}); r = urllib.request.urlopen(q, context=ctx, timeout=5); self.assertIn("Secure", r.headers["Set-Cookie"]); r.close(); self.app.lan.nets = [__import__("ipaddress").ip_network("10.9.9.0/24")]
         with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(f"https://127.0.0.1:{p}/", context=ctx, timeout=5)
         self.assertEqual(e.exception.code, 403); e.exception.close(); self.app.lan_stop(); self.assertFalse(self.app.lan_info()["listening"])
+    def test_waits_for_the_address(self):
+        """After a power cut NoosHome may start before the network card has its address."""
+        import errno
+        from unittest import mock
+        from nooshome import web
+        real, ready = web.Server, threading.Event()
+        def late(*x):
+            if not ready.is_set(): raise OSError(errno.EADDRNOTAVAIL, "no address yet")
+            return real(*x)
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); self.cfg.update({"lan": {"enabled": True, "address": "127.0.0.1", "port": p, "allow": ["127.0.0.0/8"]}})
+        events = lambda: [e["level"] for e in self.db.q("SELECT level FROM events WHERE kind='lan' ORDER BY id")]
+        with mock.patch.object(web, "Server", late):
+            self.app.lan_start(); self.assertFalse(self.app.lan); t = threading.Thread(target=self.app.lan_keep, args=(0.05,), daemon=True); t.start(); time.sleep(0.4)
+            self.assertFalse(self.app.lan); self.assertEqual(events(), ["bad"]); ready.set(); end = time.time() + 5
+            while events() != ["bad", "ok"] and time.time() < end: time.sleep(0.05)
+        self.assertTrue(self.app.lan_info()["listening"]); self.assertIsNone(self.app.lan_error); self.assertEqual(events(), ["bad", "ok"])
+        self.cfg.update({"lan": {"enabled": False}}); self.app.lan_stop(); time.sleep(0.3); self.assertFalse(self.app.lan); self.hub.stop.set(); t.join(5); self.assertFalse(t.is_alive())
     def test_demo_opens_nothing(self): self.assertEqual(self.user("boss")("POST", "/api/lan", {"enabled": True})[0], 409)
+class Live(AppCase):
+    def test_every_second_only_while_a_page_is_open(self):
+        n = lambda: self.db.one("SELECT count(*) n FROM raw")["n"]; self.db.flush(); before = n(); calls = []
+        self.src.live_sample = lambda: calls.append(1) or {**self.src.host_sample(), "cpu": 42.5}
+        self.hub.do_live(); self.assertEqual(calls, []); q = self.hub.subscribe(); self.hub.do_live(); self.assertEqual(self.hub.data("host")["cpu"], 42.5); self.assertIn(b"event: host", q.get(timeout=1))
+        self.db.flush(); self.assertEqual(n(), before)          # history keeps its own pace
+        real = self.src.host_sample; self.src.host_sample = lambda: {**real(), "t": int(time.time()) + 5}
+        self.hub.do_host(); self.assertEqual(self.hub.data("host")["cpu"], 42.5); self.db.flush(); self.assertGreater(n(), before)
+        self.hub.live_at -= 10; self.src.live_sample = lambda: {**self.src.host_sample(), "cpu": None}; self.hub.do_live(); self.assertEqual(self.hub.data("host")["cpu"], 42.5)
+        self.src.host_sample = lambda: {**real(), "cpu": 7.0}; self.hub.do_host(); self.assertEqual(self.hub.data("host")["cpu"], 7.0)
 class Automation(AppCase):
     def rule(self, mode): self.db.run("INSERT INTO automations(name,container,failures,mode,cooldown) VALUES('r','cookbook',2,?,1800)", (mode,))
     def test_suggest_only(self): self.rule("suggest"); [self.hub.automate() for _ in range(5)]; self.assertTrue(self.helper.s["cookbook"].get("bad")); self.assertEqual(self.db.one("SELECT count(*) n FROM events WHERE kind='automation'")["n"], 1)

@@ -41,6 +41,7 @@ def serve(cfg, port=None, demo=False):
         servers.append(s); s.serve_forever()
     if n["enabled"] and not demo: a.lan_start()
     a.hub.start(); threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
+    if not demo: threads.append(threading.Thread(target=a.lan_keep, daemon=True))
     if g["enabled"] and not demo: threads.append(threading.Thread(target=agents, daemon=True))
     for t in threads: t.start()
     out(f"NoosHome {__version__}{' DEMO' if demo else ''}: http://{l['host']}:{port}")

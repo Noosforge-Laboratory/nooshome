@@ -8,6 +8,14 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Portal: members of the GitHub organisation sign in, open the team's systems and ask to run a project. The Owner approves each app once on the new Portal page. See [docs/PORTAL.md](docs/PORTAL.md).
 - App runner: a separate service that builds and runs approved apps in containers without network. It calls out to the portal, so no port is opened.
 
+### Changed
+- Host numbers on an open page are measured every second. History and alerts still use the 5-second samples.
+- Internet, DNS and the router are checked every 10 seconds instead of 30. An alert now needs 7 failures in a row, so it still takes about a minute. Services keep their own 30-second interval.
+- The top bar no longer says how long ago the last measurement was. It still warns when the page loses its connection.
+
+### Fixed
+- After a restart, the home network port now opens by itself when the network card gets its address late. Before, it stayed closed until NoosHome was restarted.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added
