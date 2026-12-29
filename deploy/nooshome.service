@@ -1,0 +1,19 @@
+[Unit]
+Description=NoosHome: home network and server console
+Wants=nooshome-helper.service
+After=nooshome-helper.service
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m nooshome serve
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+MemoryMax=250M
+CPUWeight=30
+TasksMax=120
+UMask=0077
+
+[Install]
+WantedBy=default.target

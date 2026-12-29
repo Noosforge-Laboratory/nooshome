@@ -1,0 +1,1 @@
+{"listen": {"host": "127.0.0.1", "port": 8787}, "intervals": {"host": 5, "docker": 10, "network": 30, "devices": 60}, "adguard": {"url": "http://127.0.0.1:8081", "user": "", "dns_address": "127.0.0.1", "dns_port": 53}, "router": {"type": "manual", "dhcp_dns": []}, "backup": {"enabled": true, "hour": 3, "keep": 7}}

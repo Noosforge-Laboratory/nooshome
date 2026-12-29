@@ -1,0 +1,2 @@
+# NoosHome uses the Python standard library only (3.12 or newer). There is nothing to install or pin.
+# System programs it calls: ip, ss, ping, openssl, systemctl, journalctl; docker compose only for stack updates.

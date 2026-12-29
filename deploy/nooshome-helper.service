@@ -1,0 +1,15 @@
+[Unit]
+Description=NoosHome helper: the only part that may use Docker and systemd
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m nooshome helper
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+MemoryMax=150M
+TasksMax=60
+UMask=0077
+
+[Install]
+WantedBy=default.target

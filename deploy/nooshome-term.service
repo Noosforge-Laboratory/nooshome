@@ -1,0 +1,15 @@
+[Unit]
+Description=NoosHome terminals: shells opened from the console by the Owner
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m nooshome term
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+TimeoutStopSec=40
+MemoryMax=150M
+UMask=0077
+
+[Install]
+WantedBy=default.target

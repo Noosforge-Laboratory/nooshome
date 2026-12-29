@@ -1,0 +1,28 @@
+# Optional. The web container never gets the Docker socket; only the helper does.
+# Host-wide in this mode: CPU, RAM, network cards, sockets. Container-only: disks other than the data volume and systemd units.
+# For those, use the systemd install instead.
+services:
+  helper:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    command: [python, -m, nooshome, helper]
+    user: "1000"
+    group_add: ["${DOCKER_GID:?run: export DOCKER_GID=$(getent group docker | cut -d: -f3)}"]
+    network_mode: none
+    volumes: ["data:/data", "/var/run/docker.sock:/var/run/docker.sock"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    restart: unless-stopped
+  web:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    network_mode: host
+    pid: host
+    volumes: ["data:/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 250m
+    depends_on: [helper]
+    restart: unless-stopped
+volumes: {data: {}}
