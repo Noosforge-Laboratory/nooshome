@@ -41,7 +41,9 @@
 |---|---|
 | ![Several machines on one page](docs/images/machines.png) | ![Open Claude Code sessions and programs in terminals](docs/images/work.png) |
 
-Screenshots use made-up demo data.
+![Portal: a member's app waits for the owner to approve it](docs/images/portal.png)
+
+Real screenshots of the demo mode, which uses made-up data.
 
 ## Features
 
