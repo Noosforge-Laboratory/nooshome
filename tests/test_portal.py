@@ -1,11 +1,11 @@
 """The portal runner with stand-ins for docker and gh, a small WebSocket server and the real door.py. No network, no containers."""
-import base64, contextlib, fcntl, hashlib, http.server, io, json, os, re, socket, stat, struct, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest
+import base64, contextlib, errno, fcntl, hashlib, http.server, io, json, os, re, socket, stat, struct, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest
 from util import *
 from nooshome import portal
 from nooshome.helper import Client as Sock, DockerHTTP, Refused
 TOML = '[app]\nkind = "node"\nstart = "node server.js"\n'
 SHA = lambda c: c * 40
-DOCKER = r'''#!@PY@ -IS
+DOCKER = r'''#!@PY@ -ISXpycache_prefix=@PYC@
 import json, os, signal, subprocess, sys
 D = "@D@"; a = sys.argv[1:]; open(D + "/calls", "a").write(json.dumps(a) + "\n")
 if a[:2] != ["--context", "default"] or os.path.exists(D + "/down"): sys.exit(1)
@@ -30,7 +30,7 @@ elif a[0] == "run":
     if part == "app" and mode == "dead": c["state"] = "exited"
     if part == "door":
         if mode == "dead": sys.exit(1)
-        if mode != "mute": c["pid"] = subprocess.Popen([sys.executable, "-I", src[1], src[0] + "/s", open(D + "/port").read()], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+        if mode != "mute": c["pid"] = subprocess.Popen([sys.executable, "-IXpycache_prefix=@PYC@", src[1], src[0] + "/s", open(D + "/port").read()], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
     save = lambda: (open(D + "/tmp" + c["id"], "w").write(json.dumps(c)), os.rename(D + "/tmp" + c["id"], box + c["id"]))
     if part.startswith("step"):
         p = subprocess.Popen(["sh", "-c", a[-1]], cwd=src[0], start_new_session=True); c["pid"] = p.pid; save(); r = p.wait()
@@ -38,7 +38,7 @@ elif a[0] == "run":
         sys.exit(r if r >= 0 else 137)
     save(); print(c["id"])
 '''
-GH = r'''#!@PY@ -IS
+GH = r'''#!@PY@ -ISXpycache_prefix=@PYC@
 import base64, json, re, sys
 D = "@D@"; a = sys.argv[1:]; open(D + "/gh-calls", "a").write(json.dumps(a) + "\n"); w = json.load(open(D + "/gh.json"))
 if w.get("down"): sys.exit(1)
@@ -131,7 +131,12 @@ class Files(Case):
         """Closed folders, links to the outside, a socket and a tree deeper than any path may be."""
         os.mkdir(self.d + "/keep"); open(self.d + "/keep/f", "w").close(); os.chmod(self.d + "/keep", 0o755); os.makedirs(self.d + "/b/t/shut/in"); os.symlink(self.d + "/keep", self.d + "/b/t/shut/link"); os.symlink(self.d + "/keep", self.d + "/b/link"); os.chmod(self.d + "/b/t/shut/in", 0); os.chmod(self.d + "/b/t/shut", 0)
         s = socket.socket(socket.AF_UNIX); s.bind(self.d + "/b/t/s"); s.close(); fd = os.open(self.d + "/b/t", os.O_RDONLY)
-        for _ in range(1500): os.mkdir("deep-folder", dir_fd=fd); n = os.open("deep-folder", os.O_RDONLY, dir_fd=fd); os.close(fd); fd = n
+        for i in range(1500):
+            try: os.mkdir("deep-folder", dir_fd=fd)
+            except OSError as e:                                # AppArmor in a container refuses paths over 4096 bytes: go as deep as it allows
+                if e.errno != errno.ENAMETOOLONG or i < 300: raise
+                break
+            n = os.open("deep-folder", os.O_RDONLY, dir_fd=fd); os.close(fd); fd = n
         os.close(fd); os.chmod(self.d + "/b/t", 0); portal.wipe(self.d + "/b", "t"); portal.wipe(self.d + "/b", "link"); portal.wipe(self.d + "/b", "gone"); self.assertEqual((os.listdir(self.d + "/b"), os.listdir(self.d + "/keep"), stat.S_IMODE(os.stat(self.d + "/keep").st_mode)), ([], ["f"], 0o755))
         for bad in ("", ".", "..", "a/b", "../keep"): self.assertRaises(ValueError, portal.wipe, self.d + "/b", bad)
     def test_manifest_file_is_never_a_link(self):
@@ -186,7 +191,7 @@ class Run(Case):
     """The whole runner."""
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.d = t.name; self.gh = {"repos": {}}; self.write("mode", "ok"); self.save_gh(); self.cfg = Config(self.d + "/data")
-        for n, s in (("docker", DOCKER), ("gh", GH)): p = self.write(n, s.replace("@PY@", sys.executable).replace("@D@", self.d)); os.chmod(p, 0o700)
+        for n, s in (("docker", DOCKER), ("gh", GH)): p = self.write(n, s.replace("@PY@", sys.executable).replace("@PYC@", sys.pycache_prefix or self.d + "/pyc").replace("@D@", self.d)); os.chmod(p, 0o700)
         self.cfg.data["portal"].update(org="example-org", lock_file=self.d + "/lock/heavy"); self.cfg.set_secret("portal_key", "k" * 48); self.seen = []
         class H(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
