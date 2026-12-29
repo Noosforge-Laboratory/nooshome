@@ -46,6 +46,9 @@ CREATE TABLE power_jobs(id INTEGER PRIMARY KEY, verb TEXT, at INTEGER, actor TEX
 """
 CREATE TABLE usage(t INTEGER, kind TEXT, name TEXT, rx INTEGER, tx INTEGER, PRIMARY KEY(kind,t,name)) WITHOUT ROWID;
 """,
+"""
+CREATE TABLE ssh_hosts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, user TEXT DEFAULT '', host TEXT NOT NULL, port INTEGER DEFAULT 22, created INTEGER);
+""",
 ]
 DAY = 86400
 RANGES = {"15m": (900, 5), "1h": (3600, 15), "24h": (DAY, 300), "7d": (7 * DAY, 1800), "30d": (30 * DAY, 7200)}

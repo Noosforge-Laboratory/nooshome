@@ -7,6 +7,7 @@ A home network and server console: one page that tells you what is running, what
 
 ## What it does
 - **Host:** CPU, memory, disks, temperature, programs and systemd services, with history
+- **Machines:** several machines on one page, with history and alerts. A small agent sends measurements and takes no commands. Save SSH addresses to open a terminal on them
 - **Traffic:** data used per hour, day, month, program and container
 - **Working now:** open Claude Code sessions, programs in terminals, SSH connections
 - **Services:** Docker containers and Compose stacks. You see a preview before anything changes, and a failed stack update is rolled back when the old images are available

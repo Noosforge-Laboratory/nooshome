@@ -7,6 +7,7 @@ Bảng điều khiển mạng nhà và máy chủ: một trang cho biết cái g
 
 ## Làm được gì
 - **Máy chủ:** CPU, RAM, ổ đĩa, nhiệt độ, chương trình, dịch vụ systemd, có lịch sử
+- **Mọi máy:** nhiều máy trên một trang, có lịch sử và cảnh báo. Agent nhỏ chỉ gửi số đo, không nhận lệnh. Lưu địa chỉ SSH để mở terminal sang máy khác
 - **Lưu lượng:** theo giờ, ngày, tháng, chương trình và container
 - **Đang làm:** phiên Claude Code, chương trình trong terminal, kết nối SSH
 - **Dịch vụ:** container và stack Compose. Luôn xem trước rồi mới làm; cập nhật stack lỗi thì tự quay lại nếu còn image cũ

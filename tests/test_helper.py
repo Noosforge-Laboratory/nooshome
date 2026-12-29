@@ -58,6 +58,24 @@ class AgentLink(AppCase):
         self.db.run("UPDATE agents SET seen=seen-1000"); self.hub.do_agents(); self.assertEqual({i["rule"] for i in self.hub.alerts.open() if i["state"] == "firing"} & {"agent_lost"}, {"agent_lost"}); self.assertEqual(agent.push(cfg, m.sample()), 200); self.assertTrue(self.db.one("SELECT 1 FROM events WHERE kind='agent' AND level='ok'")); self.hub.do_agents()
         b = b'{"metrics":{"cpu":5000,"evil":1}}'; t = str(int(time.time())); g = agents.sign(cfg["key"], t, "n1", b); ag.push(cfg["id"], t, "n1", g, b); self.assertEqual(ag.list()[0]["info"]["last"], {}); self.assertRaises(agents.AgentError, ag.push, cfg["id"], t, "n1", g, b); t = str(int(time.time()) - 900); self.assertRaises(agents.AgentError, ag.push, cfg["id"], t, "n2", agents.sign(cfg["key"], t, "n2", b), b)
         ag.revoke(cfg["id"]); self.assertEqual(agent.push(cfg, m.sample()), 403); s.shutdown(); s.server_close()
+    def test_problems_per_machine(self):
+        """Another machine's trouble raises the same alerts, clears on its own, and never hides behind a lost connection."""
+        ag = self.hub.agents; add = lambda i, n: self.db.run("INSERT INTO agents(id,name,os,key,created,seen) VALUES(?,?,'Linux','k',0,?)", (i, n, int(time.time()))); add("a1", "nas"); add("a2", "pi"); n = [0]
+        def push(i, **d): n[0] += 1; b = json.dumps(d).encode(); t = str(int(time.time())); ag.push(i, t, f"n{n[0]}", agents.sign("k", t, f"n{n[0]}", b), b); self.hub.do_agents()
+        found = lambda: {(i["rule"], i["target"]) for i in self.hub.alerts.open() if '"agent"' in i["evidence"]}
+        push("a1", metrics={"cpu": 99, "ram.total": 100, "ram.available": 5, "temp": 50}, disks=[{"mount": "/", "total": 10, "free": 1, "pct": 91}, {"mount": "/ok", "pct": 5}, {"mount": "/evil", "pct": 9999}, "x"], failed=["a.service"], containers=[{"name": "db", "state": "running", "unhealthy": True}, {"name": "ok", "state": "running", "unhealthy": "yes"}])
+        want = {("cpu_high", "nas · CPU"), ("ram_low", "nas · RAM"), ("disk_full", "nas · /"), ("unit_failed", "nas · a.service"), ("container_unhealthy", "nas · db")}; self.assertEqual(found(), want); info = ag.list()[0]["info"]; self.assertEqual([d["mount"] for d in info["disks"]], ["/", "/ok"]); self.assertEqual(info["last"]["temp"], 50)
+        self.db.run("UPDATE agents SET seen=seen-1000 WHERE id='a1'"); self.hub.do_agents(); self.assertEqual(found(), want | {("agent_lost", "nas")}); import nooshome.alerts as al; old, al.CLEAR = al.CLEAR, 0
+        try:
+            push("a2", metrics={"cpu": 1}, disks="bad", failed=None, containers=None); self.assertEqual(found(), want | {("agent_lost", "nas")}); push("a1", metrics={"cpu": 5}, failed=["a.service"]); self.assertEqual(found(), {("unit_failed", "nas · a.service")}); ag.revoke("a1"); self.hub.do_agents(); self.assertEqual(found(), set())
+        finally: al.CLEAR = old
+    def test_names_stay_apart(self):
+        ag = self.hub.agents; names = []
+        for _ in range(3): ag.pair(ag.pairing("box", "x", "f").split("|")[2], "Linux")
+        self.assertEqual([a["name"] for a in ag.list()], ["box", "box 2", "box 3"]); ag.revoke(ag.list()[0]["id"]); ag.pair(ag.pairing("box", "x", "f").split("|")[2], "Linux"); self.assertEqual([a["name"] for a in ag.list() if not a["revoked"]], ["box", "box 2", "box 3"])
+    def test_what_the_agent_reads(self):
+        x = agent.Sampler().sample(); self.assertLess(len(json.dumps(x)), 16384); self.assertTrue(x["disks"]); self.assertTrue(all(0 <= d["pct"] <= 100 for d in x["disks"])); self.assertIn("failed", x); from nooshome.agents import details; self.assertEqual(len(details(x)["disks"]), len(x["disks"]))
+        worst = {"disks": [{"mount": "/" + "d" * 60, "total": 1 << 50, "free": 1 << 49, "pct": 50.1}] * 12, "failed": ["s" * 60] * 20, "containers": [{"name": "c" * 60, "state": "running", "unhealthy": False}] * 80}; self.assertLess(len(json.dumps(worst)), 15000)
     def test_windows_contract(self):
         class W:
             n = 0
@@ -65,7 +83,7 @@ class AgentLink(AppCase):
             def mem(self): return 16 << 30, 8 << 30
             def net(self): return None
             def uptime(self): return 5.0
-        s = agent.Sampler(W()); s.sample(); x = s.sample(); self.assertEqual(x["metrics"]["cpu"], 25.0); self.assertNotIn("net.rx", x["metrics"])
+        s = agent.Sampler(W()); s.sample(); x = s.sample(); self.assertEqual(x["metrics"]["cpu"], 25.0); self.assertNotIn("net.rx", x["metrics"]); self.assertIsNone(x["failed"]); self.assertNotIn("containers", x)
 class Lan(AppCase):
     def test_https_and_network_limit(self):
         import ssl, urllib.request

@@ -69,6 +69,15 @@ class Term(AppCase):
         self.assertLessEqual(len(s.buf), term.KEEP); r = c.call("read", id=i, at=0); self.assertTrue(r["reset"]); self.assertGreater(r["at"], 0)
         for _ in range(term.MAX - 1): c.call("open")
         with self.assertRaises(Refused): c.call("open")
+    def test_ssh_to_saved_machine(self):
+        """The real term process starts a stand-in named ssh, so the exact arguments can be read."""
+        d = os.path.join(self.tmp.name, "bin"); os.mkdir(d); f = os.path.join(d, "ssh"); open(f, "w").write('#!/bin/sh\nprintf "[%s]" "$@"; echo; read x; echo got-$x\n'); os.chmod(f, 0o755); old = os.environ["PATH"]; os.environ["PATH"] = d + ":" + old; self.addCleanup(os.environ.update, PATH=old)
+        c = self.user("boss"); i = c("POST", "/api/ssh", {"name": "nas", "host": "192.168.1.20", "user": "me", "port": 2222})[1]["id"]; self.assertEqual(c("GET", "/api/ssh")[1]["hosts"][0]["host"], "192.168.1.20"); self.assertEqual(c("POST", "/api/terms", {"host": i})[0], 423)
+        for bad in ({"host": "-oProxyCommand=x"}, {"host": "a b"}, {"host": "a;id"}, {"host": ""}, {"host": "ok", "user": "-l"}, {"host": "ok", "user": "a@b"}, {"host": "ok", "port": 0}): self.assertEqual(c("POST", "/api/ssh", bad)[0], 400, bad)
+        for n in ("view", "oper"): self.assertEqual([self.user(n)(m, p, b)[0] for m, p, b in (("GET", "/api/ssh", None), ("POST", "/api/ssh", {"host": "x"}), ("DELETE", f"/api/ssh/{i}", None))], [403] * 3)
+        c = self.ready(); self.assertEqual(c("POST", "/api/terms", {"host": 999})[0], 404); r = c("POST", "/api/terms", {"host": i}); self.assertEqual(r[0], 200, r); s = r[1]["id"]; self.until(s, "[-p][2222][-o][ServerAliveInterval=30][--][me@192.168.1.20]"); c("POST", f"/api/terms/{s}/input", {"data": b64("yes\n")}); self.until(s, "got-yes")
+        self.assertEqual(c("GET", "/api/terms")[1]["items"][0]["label"], "nas"); self.assertEqual(self.db.one("SELECT resource FROM audit WHERE action='terminal.ssh'")["resource"], "nas"); self.assertEqual(c("DELETE", f"/api/ssh/{i}")[1]["ok"], True); self.assertEqual(c("GET", "/api/ssh")[1]["hosts"], [])
+        for bad in (("", "-x", 22), ("-l", "h", 22), ("", "h", 70000), ("", "h x", 22)): self.assertRaises(Refused, term.ssh_command, *bad)
     def test_socket_is_private(self): self.assertEqual(os.stat(term.path(self.cfg)).st_mode & 0o777, 0o600)
 class Working(unittest.TestCase):
     def test_reads(self):

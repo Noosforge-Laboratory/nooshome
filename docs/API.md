@@ -50,13 +50,16 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/backup` | owner | back up now |
 | POST | `/api/automations` | owner |  |
 | DELETE | `/api/automations/<i>` | owner |  |
-| POST | `/api/agents/pair` | owner | make a pairing code |
-| DELETE | `/api/agents/<i>` | owner |  |
+| POST | `/api/agents/pair` | owner | make a pairing code (name) |
+| DELETE | `/api/agents/<i>` | owner | revoke a machine |
+| GET | `/api/ssh` | owner | saved SSH machines |
+| POST | `/api/ssh` | owner | save one: name, host, user, port. No password or key |
+| DELETE | `/api/ssh/<i>` | owner |  |
 | GET | `/api/working` | operator | open Claude sessions, programs in terminals, SSH connections; secrets in commands are masked |
 | GET | `/api/terms` | owner | terminals and SSH addresses |
 | POST | `/api/terms/unlock` | owner | the password again; lasts until 2 hours without a key press |
 | POST | `/api/terms/lock` | owner | ask for the password again |
-| POST | `/api/terms` | owner | open a shell (cols, rows) |
+| POST | `/api/terms` | owner | open a shell (cols, rows), or SSH to a saved machine (host: its id) |
 | POST | `/api/terms/<id>/input` | owner | keys, base64 |
 | POST | `/api/terms/<id>/resize` | owner | cols, rows |
 | DELETE | `/api/terms/<id>` | owner | end a shell and everything in it |
@@ -65,4 +68,4 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 
 Plan kinds: `container` (start, stop, restart), `unit` (restart), `adguard` (pause, resume, add_rule, remove_rule, set_upstreams), `device` (pause, resume, OpenWrt only), `stack` (update), `power` (reboot, poweroff). No plan runs a free command or deletes anything. Only the terminal runs commands. It is off until `nooshome terminal enable`, needs the Owner and the password again, refuses requests from the Internet (Funnel or a public address), and writes unlock, open and close to the audit log. What is typed is not logged.
 
-Agents use a separate port (8789, off by default): `POST /pair` and `POST /push`, signed with HMAC-SHA256 over time, nonce and body.
+Agents use a separate port (8789, off by default): `POST /pair` and `POST /push`, signed with HMAC-SHA256 over time, nonce and body. A push holds `metrics`, `info`, `disks`, `failed` (service names) and `containers` (name, state, unhealthy). Machine alerts use the same rules as this machine, with the target `name · what`.

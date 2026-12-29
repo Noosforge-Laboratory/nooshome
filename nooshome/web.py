@@ -240,7 +240,7 @@ def term_gate(h, a, u, unlocked=True):
     if unlocked and a.open_terms.get(u["sid"], 0) < time.time(): a.open_terms.pop(u["sid"], None); raise Bad(L("Hãy nhập lại mật khẩu để dùng terminal", "Enter your password again to use the terminal"), 423)
 @route("GET", "/api/terms", "owner")
 def terms(h, a, u, q, b):
-    on = a.cfg["terminal"]["enabled"] and not a.hub.src.demo; o = {"enabled": on, "unlocked": False, "items": [], "user": getpass.getuser(), "ssh": [x["ip"] for x in a.hub.src.addresses() if ":" not in x["ip"] and (host.scope_of(x["ip"]) == "vpn" or x["dev"] == ((a.hub.data("host") or {}).get("route") or {}).get("dev"))]}
+    on = a.cfg["terminal"]["enabled"] and not a.hub.src.demo; o = {"enabled": on, "unlocked": False, "items": [], "user": getpass.getuser(), "saved": ssh_hosts(a), "ssh": [x["ip"] for x in a.hub.src.addresses() if ":" not in x["ip"] and (host.scope_of(x["ip"]) == "vpn" or x["dev"] == ((a.hub.data("host") or {}).get("route") or {}).get("dev"))]}
     if on: term_gate(h, a, u, False); o["unlocked"] = a.open_terms.get(u["sid"], 0) > time.time()
     if o["unlocked"]: o["items"] = a.terms.call("list", timeout=5)
     return o
@@ -253,7 +253,24 @@ def term_unlock(h, a, u, q, b):
 @route("POST", "/api/terms/lock", "owner")
 def term_lock(h, a, u, q, b): a.open_terms.pop(u["sid"], None); return {"ok": True}
 @route("POST", "/api/terms", "owner")
-def term_open(h, a, u, q, b): term_gate(h, a, u); r = a.terms.call("open", cols=int(num(b.get("cols", 80), 10, 600)), rows=int(num(b.get("rows", 24), 2, 400)), name=u["name"]); a.db.audit(u["name"], "terminal.open", r["id"], h.peer()); return r
+def term_open(h, a, u, q, b):
+    term_gate(h, a, u); size = {"cols": int(num(b.get("cols", 80), 10, 600)), "rows": int(num(b.get("rows", 24), 2, 400)), "name": u["name"]}
+    if b.get("host") is None: r = a.terms.call("open", **size); a.db.audit(u["name"], "terminal.open", r["id"], h.peer()); return r
+    s = a.db.one("SELECT * FROM ssh_hosts WHERE id=?", (int(num(b["host"], 0, 1e12)),))
+    if not s: raise Bad(L("Không thấy máy này trong danh sách", "This machine is not on the list"), 404)
+    r = a.terms.call("ssh", user=s["user"], host=s["host"], port=s["port"], label=s["name"], **size); a.db.audit(u["name"], "terminal.ssh", s["name"], h.peer()); return r
+def ssh_hosts(a): return a.db.q("SELECT id,name,user,host,port FROM ssh_hosts ORDER BY name")
+@route("GET", "/api/ssh", "owner")
+def ssh_list(h, a, u, q, b): c = a.cfg["agents"]; return {"hosts": ssh_hosts(a), "agents": c["enabled"], "terminal": a.cfg["terminal"]["enabled"]}
+@route("POST", "/api/ssh", "owner")
+def ssh_add(h, a, u, q, b):
+    host_, user, port = text(b.get("host"), 253, "host"), text(b.get("user") or "", 32, "user"), int(num(22 if b.get("port") in (None, "") else b["port"], 1, 65535, "port"))
+    try: term.ssh_command(user, host_, port)
+    except Refused as e: raise Bad(str(e))
+    if a.db.one("SELECT count(*) n FROM ssh_hosts")["n"] >= 40: raise Bad(L("Tối đa 40 máy", "40 machines at most"))
+    n = text(b.get("name") or "", 40, "name") or host_; i = a.db.run("INSERT INTO ssh_hosts(name,user,host,port,created) VALUES(?,?,?,?,?)", (n, user, host_, port, int(time.time())))[1]; a.db.audit(u["name"], "ssh.add", n, f"{user}@{host_}:{port}"); return {"id": i}
+@route("DELETE", "/api/ssh/<i>", "owner")
+def ssh_del(h, a, u, q, b, i): i = int(num(i, 0, 1e12)); s = a.db.one("SELECT * FROM ssh_hosts WHERE id=?", (i,)); a.db.run("DELETE FROM ssh_hosts WHERE id=?", (i,)); a.db.audit(u["name"], "ssh.remove", s["name"] if s else str(i)); return {"ok": bool(s)}
 @route("POST", "/api/terms/<i>/input", "owner")
 def term_input(h, a, u, q, b, i):
     term_gate(h, a, u)

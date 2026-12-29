@@ -253,11 +253,29 @@ class Hub:
         if s["wan"] and old.get("wan"): s["wan"]["rx_rate"], s["wan"]["tx_rate"] = (host.rate(old["wan"].get(k), s["wan"].get(k), s["t"] - old["t"]) for k in ("rx", "tx")); self.db.add(s["t"], {"wan.rx": s["wan"]["rx_rate"], "wan.tx": s["wan"]["tx_rate"]}, 60)
         self.put("router", s, step=60)
     def do_agents(self):
-        l = self.agents.list(); now = int(time.time())
+        if self.src.demo: self.src.machines(self.db)
+        l = self.agents.list(); now = int(time.time()); r = self.alerts.rules; mine = {}
+        for i in self.alerts.open(): mine.setdefault(json.loads(i["evidence"] or "{}").get("agent"), []).append((i["rule"], i["target"]))
         for a in l:
-            if a["revoked"]: self.alerts.observe("agent_lost", a["name"], False)
-            else: self.alerts.observe("agent_lost", a["name"], now - (a["seen"] or 0) > self.alerts.rules["agent_lost"]["threshold"], L("Không còn số đo mới", "No new measurements"), {"agent": a["id"]})
-        self.put("agents", l, step=30); self.automate()
+            n, lost, bad = a["name"], now - (a["seen"] or 0) > r["agent_lost"]["threshold"], {}
+            if not a["revoked"]:
+                if lost: bad["agent_lost", n] = L("Không còn số đo mới", "No new measurements")
+                else: bad = self.agent_problems(n, a["info"])
+                for (rule, target), v in bad.items(): self.alerts.observe(rule, target, True, v, {"agent": a["id"]})
+            for rule, target in mine.get(a["id"], ()):          # what is no longer reported is over; a lost machine proves nothing
+                if (rule, target) not in bad and (a["revoked"] or not lost): self.alerts.observe(rule, target, False)
+        self.put("agents", l, step=30); self.incidents_changed(); self.automate()
+    def agent_problems(self, name, info):
+        """The same rules as for this machine. The target starts with the machine's name."""
+        r, m, out = self.alerts.rules, info.get("last") or {}, {}; total, free = m.get("ram.total"), m.get("ram.available")
+        if m.get("cpu", 0) > r["cpu_high"]["threshold"]: out["cpu_high", f"{name} · CPU"] = f"{m['cpu']} %"
+        if total and free is not None and 100 * free / total < r["ram_low"]["threshold"]: p = round(100 * free / total, 1); out["ram_low", f"{name} · RAM"] = L(f"còn {p} %", f"{p} % left")
+        for d in info.get("disks") or []:
+            if d["pct"] > r["disk_full"]["threshold"]: out["disk_full", f"{name} · {d['mount']}"] = f"{d['pct']} %"
+        for u in info.get("failed") or []: out["unit_failed", f"{name} · {u}"] = ""
+        for c in info.get("containers") or []:
+            if c["unhealthy"]: out["container_unhealthy", f"{name} · {c['name']}"] = c["state"]
+        return out
     # ---- automation: suggests by default, acts only on rules the owner switched to auto
     def automate(self):
         cts = {c["name"]: c for c in (self.data("docker") or {}).get("containers", [])}; now = int(time.time())

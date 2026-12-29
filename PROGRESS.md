@@ -1,4 +1,4 @@
-# Tiến độ (v0.2.0, 2026-12-29)
+# Tiến độ (v0.3.0, 2026-12-29)
 "Thật" = chạy với chương trình thật trên máy này. "Mô phỏng" = máy chủ giả trong test.
 
 | Tính năng | Triển khai | Kiểm thử | Còn cần xác minh |
@@ -22,7 +22,8 @@
 | Trang Đang làm: phiên Claude, chương trình trong terminal, SSH | xong | thật | |
 | Terminal trong trình duyệt, riêng Owner | xong, mặc định tắt | shell thật, thử trong Chrome | |
 | Backup, phục hồi, phát hiện file hỏng | xong | thật | |
-| Agent máy khác | xong | Linux: thật trên cùng máy | Windows chưa chạy thật |
+| Trang Mọi máy: agent gửi thêm ổ đĩa, nhiệt độ, dịch vụ lỗi, container; cảnh báo theo từng máy | xong | Linux: thật trên cùng máy; cảnh báo: mô phỏng | chưa chạy trên máy thứ hai; Windows chưa chạy thật |
+| SSH từ danh sách máy đã lưu | xong | thật: khóa SSH tạm vào một sshd tạm trên cùng máy | chưa vào máy thứ hai |
 | Tự động hóa | xong, mặc định chỉ đề xuất | mô phỏng | |
 | Hẹn tắt máy | xong, đang khóa | chỉ thử phần từ chối | chưa thử tắt thật |
 | `lan-dns.sh`, `harden.sh`, `sudo-once.sh` | xong | phần sửa cấu hình trên file mẫu, cú pháp | chưa chạy bằng sudo |

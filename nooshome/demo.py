@@ -1,5 +1,5 @@
 """A made-up home for trying the interface. It has its own database and never touches a real system."""
-import math, random, time
+import json, math, random, time
 from .adguard import AdGuardError
 from .helper import Refused, fingerprint
 from .i18n import L
@@ -52,8 +52,18 @@ class FakeRouter:
     def resume(self, s): self.rules.discard(s)
     def paused(self): return sorted(self.rules)
 DEV = [("24:00:00:00:00:01", "192.168.50.1", "router"), ("02:00:00:00:00:21", "192.168.50.21", "phone"), ("24:00:00:00:00:22", "192.168.50.22", "tv"), ("24:00:00:00:00:23", "192.168.50.23", "laptop")]
+MACHINES = [("d00000000001", "nas", "Linux", 6, 8, [("/", 120, 38.0), ("/tank", 8000, 91.2)], [], ["backup", "media-sync", "photos-copy"]), ("d00000000002", "desktop", "Windows", 22, 32, [("C:\\", 1000, 64.0)], None, None), ("d00000000003", "garden-pi", "Linux", 4, 2, [("/", 32, 41.0)], ["sensor.service"], None)]
+def machine_sample(i, t):
+    _, _, os_, cpu, gb, *_ = MACHINES[i]; r = random.Random(int(t) // 30 + i * 7919); b = wave(t, phase=.1 + i * .2) ** 2
+    return {"cpu": round(cpu * (.6 + 2 * b) + r.random() * 3, 1), "ram.total": gb * GB, "ram.available": int(gb * GB * (.55 - .25 * b + r.random() * .02)), "disk.pct": MACHINES[i][5][0][2], "net.rx": int(4e5 * b * r.random() + 2e3), "net.tx": int(9e4 * b * r.random() + 9e2), **({} if os_ == "Windows" else {"temp": round(39 + 14 * b + i, 1)})}
 class DemoSource:
     demo = True
+    def machines(self, db):
+        """Fresh numbers for the made-up machines. The last one went quiet, to show what that looks like."""
+        now = int(time.time())
+        for i, (aid, name, os_, _, _, disks, failed, cts) in enumerate(MACHINES[:2]):
+            s = machine_sample(i, now); info = {"hostname": name, "os": os_ + (" 11" if os_ == "Windows" else " 6.8"), "uptime": str(now % 900000), "last": s, "disks": [{"mount": m, "total": g * 10**9, "free": int(g * 1e9 * (1 - p / 100)), "pct": p} for m, g, p in disks], "failed": failed, "containers": None if cts is None else [{"name": c, "state": "running", "unhealthy": False} for c in cts]}
+            if db.run("UPDATE agents SET seen=?, info=? WHERE id=?", (now, json.dumps(info), aid))[0]: db.add(now, {f"agent.{aid}.{k}": v for k, v in s.items()}, 30)
     def __init__(self): self.ag, self.rt = FakeAdGuard(), FakeRouter()
     def ask(self, server, name, port=53, proto="udp", timeout=3): self.ag.asked = (*self.ag.asked[-9:], name); return {"server": server, "port": port, "proto": proto, "name": name, "ok": True, "ms": 6.2 if proto == "udp" else 8.9, "rcode": "NOERROR", "answers": ["0.0.0.0" if "google" in name or "doubleclick" in name else "203.0.113.7"]}      # the demo sends no packet
     def facts(self): return {"hostname": "demo-server", "model": "Demo", "cpu": "Demo CPU", "cores": 8, "os": "Ubuntu 24.04 LTS", "kernel": "demo", "boot": int(time.time()) - 500000, "container": False, "gpu": None, "smart": L("Dữ liệu demo", "Demo data")}
@@ -109,9 +119,10 @@ def fill(db, step=5):
             if gap(t): continue
             v = host.series(host_sample(t)); b = wave(t, phase=.1); r = random.Random(t); v.update({"net.dns": 6 + 12 * b * r.random(), "net.gateway": 1 + r.random(), "net.https": 18 + 9 * r.random(), "up.dns": 1, "up.gateway": 1, "up.internet": 1})
             for n, _, mem, cpu, _ in CT: v[f"ct.{n}.mem"] = mem * 1e6 * (1 + .2 * b); v[f"ct.{n}.cpu"] = cpu * (1 + b)
+            for i, m in enumerate(MACHINES): v.update({f"agent.{m[0]}.{k}": x for k, x in machine_sample(i, t).items()})
             for k, x in v.items():
                 if x is None: continue
-                own = 30 if k.startswith(("net.", "up.")) else 10 if k.startswith("ct.") else step
+                own = 30 if k.startswith(("net.", "up.", "agent.")) else 10 if k.startswith("ct.") else step
                 for m in range(5 if size == 60 else 1): rows[table].append((db.sid(k, own), t + m * 60, x * .93, x * 1.06, x, size // own, size // own))
     with db.lock:
         db.con.execute("BEGIN")
@@ -121,7 +132,7 @@ def fill(db, step=5):
     for t in range(now - 6 * 3600, now, 15):
         for k, x in host.series(host_sample(t)).items():
             if x is not None: raw.append((db.sid(k, step), t, x))
-        if t % 30 == 0: r = random.Random(t); raw += [(db.sid(k, 30), t, v) for k, v in (("net.dns", 6 + 9 * r.random()), ("net.gateway", 1 + r.random()), ("net.https", 18 + 9 * r.random()), ("up.dns", 1), ("up.gateway", 1), ("up.internet", 1))] + [(db.sid(f"ct.{n}.{k}", 10), t + d, v * (1 + .2 * r.random())) for n, _, mem, cpu, _ in CT for k, v in (("mem", mem * 1e6), ("cpu", cpu), ("rx", cpu * 2e3), ("tx", cpu * 1e3)) for d in (0, 10, 20)]
+        if t % 30 == 0: r = random.Random(t); raw += [(db.sid(k, 30), t, v) for k, v in (("net.dns", 6 + 9 * r.random()), ("net.gateway", 1 + r.random()), ("net.https", 18 + 9 * r.random()), ("up.dns", 1), ("up.gateway", 1), ("up.internet", 1))] + [(db.sid(f"ct.{n}.{k}", 10), t + d, v * (1 + .2 * r.random())) for n, _, mem, cpu, _ in CT for k, v in (("mem", mem * 1e6), ("cpu", cpu), ("rx", cpu * 2e3), ("tx", cpu * 1e3)) for d in (0, 10, 20)] + [(db.sid(f"agent.{m[0]}.{k}", 30), t, v) for i, m in enumerate(MACHINES) if i < 2 or t < now - 2400 for k, v in machine_sample(i, t).items()]
     with db.lock: db.con.execute("BEGIN"); db.con.executemany("INSERT OR REPLACE INTO raw VALUES(?,?,?)", raw); db.con.execute("COMMIT")
     db.set_kv("rolled_roll_1m", now); db.set_kv("rolled_roll_1h", now // 3600 * 3600)
     use = []
@@ -132,3 +143,5 @@ def fill(db, step=5):
     with db.lock: db.con.execute("BEGIN"); db.con.executemany("INSERT OR REPLACE INTO usage VALUES(?,?,?,?,?)", use); db.con.execute("COMMIT")
     for n, kind, target, ct in (("Photos", "https", "https://photos.example/", "photos-web"), ("Media", "http", "http://media.example/", "media-server"), ("Cookbook", "http", "http://cookbook.example/", "cookbook"), ("Notes", "http", "http://notes.example/", "notes-app")): db.run("INSERT INTO services(name,type,target,host,container,created) VALUES(?,?,?,?,?,?)", (n, kind, target, "demo-server", ct, now))
     db.run("INSERT INTO incidents(rule,target,title,state,start,fired,ended,value,evidence) VALUES('dns_down','dns',?,'resolved',?,?,?,'','{}')", (L("DNS không phân giải được", "DNS does not resolve"), now - 30000, now - 29900, now - 28500))
+    for i, (aid, name, os_, _, _, disks, failed, _) in enumerate(MACHINES): db.run("INSERT OR IGNORE INTO agents(id,name,os,key,created,seen,info) VALUES(?,?,?,'demo',?,?,?)", (aid, name, os_, now - 40 * 86400, now - 2400, json.dumps({"hostname": name, "os": os_ + " 6.8", "uptime": "812000", "last": machine_sample(i, now - 2400), "disks": [{"mount": m, "total": g * 10**9, "free": int(g * 1e9 * (1 - p / 100)), "pct": p} for m, g, p in disks], "failed": failed, "containers": None})))
+    for n, user, h in (("nas", "admin", "192.168.50.30"), ("garden-pi", "pi", "192.168.50.31")): db.run("INSERT INTO ssh_hosts(name,user,host,created) VALUES(?,?,?,?)", (n, user, h, now))

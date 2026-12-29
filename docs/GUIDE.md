@@ -38,7 +38,23 @@ Không có bước build: giao diện là file tĩnh, thư viện ngoài duy nh�
 Phục hồi: `restore` ghi ra thư mục mới và không đụng dữ liệu đang chạy. Dừng dịch vụ, đổi thư mục dữ liệu sang bản vừa phục hồi, chạy lại. File backup không chứa mật khẩu AdGuard, router hay token, nên phải nhập lại.
 
 ## Máy khác
-Bật cổng agent (`./nooshome.sh agents enable --address IP --allow MẠNG/24`), tạo mã ghép nối trong Cài đặt, chép `agent/nooshome_agent.py` sang máy kia rồi chạy `pair 'MÃ'` và `run`. Agent chỉ gửi số đo, không nhận lệnh.
+Trang **Mọi máy** có đủ các bước:
+1. Trên máy chủ: `./nooshome.sh agents enable --address IP` (địa chỉ Wi-Fi hoặc Tailscale của máy chủ), rồi `systemctl --user restart nooshome`. Tường lửa có thể vẫn chặn cổng 8789.
+2. Tạo mã ghép nối trên trang, chép `agent/nooshome_agent.py` sang máy kia, chạy `pair 'MÃ'` rồi `run`.
+
+Agent chỉ gửi số đo, không nhận lệnh: CPU, RAM, ổ đĩa, nhiệt độ, mạng, tên dịch vụ bị lỗi, tên và trạng thái container (nếu người dùng chạy agent đọc được Docker). Windows chưa gửi nhiệt độ, dịch vụ và container.
+
+Để agent tự chạy trên Linux, tạo `~/.config/systemd/user/nooshome-agent.service` rồi chạy `systemctl --user enable --now nooshome-agent`:
+```ini
+[Service]
+ExecStart=/usr/bin/python3 %h/nooshome_agent.py run
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=default.target
+```
+
+**SSH:** lưu địa chỉ máy trên cùng trang để mở terminal sang máy đó. NoosHome dùng khóa và `~/.ssh/config` sẵn có, không lưu mật khẩu hay khóa.
 
 ## Docker Compose (tùy chọn)
 `export DOCKER_GID=$(getent group docker | cut -d: -f3); docker compose -f deploy/compose.yaml up -d`. Chế độ này không thấy systemd và chỉ thấy ổ chứa dữ liệu.

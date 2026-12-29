@@ -11,9 +11,15 @@ def size(v, low, high):
     if not low <= v <= high: raise Refused(L("Kích thước không hợp lệ", "Bad size"))
     return v
 
+def ssh_command(user, host, port):
+    """The program and its arguments, never a shell line. Nothing here can become an ssh option."""
+    user, host = str(user or ""), str(host)
+    if not re.fullmatch(r"([A-Za-z_][\w.-]{0,31})?", user, re.A) or not re.fullmatch(r"[A-Za-z0-9:][\w.:-]{0,252}", host, re.A): raise Refused(L("Tên đăng nhập hoặc địa chỉ SSH không hợp lệ", "Bad SSH user name or address"))
+    return ["ssh", "-p", str(size(port, 1, 65535)), "-o", "ServerAliveInterval=30", "--", f"{user}@{host}" if user else host]
+
 class Shell:
-    def __init__(self, cols, rows, name, command=None):
-        self.id, self.name, self.t, self.code = secrets.token_hex(6), name, int(time.time()), None
+    def __init__(self, cols, rows, name, command=None, label=""):
+        self.label = label; self.id, self.name, self.t, self.code = secrets.token_hex(6), name, int(time.time()), None
         self.buf, self.start, self.more = bytearray(), 0, threading.Condition()       # start: position in the stream of buf[0]
         self.unit = f"nooshome-term-{self.id}"; self.master, slave = pty.openpty(); os.set_blocking(self.master, False); self.resize(cols, rows)
         env = {k: v for k, v in os.environ.items() if not re.match(r"(NOOSHOME|PYTHON|INVOCATION_ID|JOURNAL_STREAM|MEMORY_PRESSURE|SYSTEMD_|MANAGERPID|LISTEN_|NOTIFY_)", k)}
@@ -61,7 +67,7 @@ class Shell:
             with open(f"/proc/{g}/comm") as f: n = f.read().strip()
             return {"program": n, "cwd": os.readlink(f"/proc/{g}/cwd")}
         except (OSError, ValueError): return {"program": None, "cwd": None}
-    def info(self): return {"id": self.id, "name": self.name, "t": self.t, "code": self.code, **(self.front() if self.code is None else {"program": None, "cwd": None})}
+    def info(self): return {"id": self.id, "name": self.name, "label": self.label, "t": self.t, "code": self.code, **(self.front() if self.code is None else {"program": None, "cwd": None})}
     def close(self):
         if self.code is None:
             if self.scoped: subprocess.run(["systemctl", "--user", "stop", self.unit + ".scope"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
@@ -78,11 +84,13 @@ class Terms:
         if not s: raise Refused(L("Không thấy phiên terminal này", "Unknown terminal session"))
         return s
     def op_list(self, a): return [s.info() for s in list(self.all.values())]
-    def op_open(self, a):
+    def op_open(self, a): return self.start(a, self.command)
+    def op_ssh(self, a): return self.start(a, ssh_command(a.get("user"), a["host"], a.get("port", 22)), str(a.get("label", ""))[:40])       # its own word: an older process refuses it instead of opening a local shell
+    def start(self, a, command, label=""):
         with self.lock:
             for k in [k for k, s in self.all.items() if s.code is not None]: self._drop(k)
             if len(self.all) >= MAX: raise Refused(L(f"Tối đa {MAX} terminal cùng lúc", f"{MAX} terminals at most"))
-            s = Shell(a.get("cols", 80), a.get("rows", 24), str(a.get("name", ""))[:40], self.command); self.all[s.id] = s; return {"id": s.id}
+            s = Shell(a.get("cols", 80), a.get("rows", 24), str(a.get("name", ""))[:40], command, label); self.all[s.id] = s; return {"id": s.id}
     def op_read(self, a): return self.get(a).read(max(0, int(a.get("at", 0))), min(20, max(0, float(a.get("wait", 0)))))
     def op_write(self, a): self.get(a).write(base64.b64decode(a["data"], validate=True)); return True
     def op_resize(self, a): self.get(a).resize(a["cols"], a["rows"]); return True

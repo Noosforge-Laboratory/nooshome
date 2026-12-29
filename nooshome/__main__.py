@@ -29,9 +29,19 @@ def serve(cfg, port=None, demo=False):
     if not ipaddress.ip_address(l["host"]).is_loopback: sys.exit("listen.host must be a loopback address; use 'nooshome lan enable' for the network")
     servers = [web.Server(a, (l["host"], port), ["127.0.0.1", "localhost", "[::1]", *cfg["hosts"]])]
     n, g = cfg["lan"], cfg["agents"]
-    if g["enabled"] and not demo: servers.append(web.AgentServer(a, (g["address"], g["port"]), web.tls_context(os.path.join(cfg.dir, "agents.crt"), os.path.join(cfg.dir, "agents.key"))))
+    def agents():
+        """The address may not exist yet, for example while a VPN starts. The console itself must not wait for it."""
+        said = False
+        while not a.hub.stop.is_set():
+            try: s = web.AgentServer(a, (g["address"], g["port"]), web.tls_context(os.path.join(cfg.dir, "agents.crt"), os.path.join(cfg.dir, "agents.key"))); break
+            except OSError as e:
+                if not said: print("agent port:", type(e).__name__, e.strerror, "- trying again every 10 s", file=sys.stderr); said = True
+                a.hub.stop.wait(10)
+        else: return
+        servers.append(s); s.serve_forever()
     if n["enabled"] and not demo: a.lan_start()
     a.hub.start(); threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
+    if g["enabled"] and not demo: threads.append(threading.Thread(target=agents, daemon=True))
     for t in threads: t.start()
     out(f"NoosHome {__version__}{' DEMO' if demo else ''}: http://{l['host']}:{port}")
     if a.auth.needs_owner() and demo: out("Mã tạo Owner / owner code: " + a.auth.setup_code())
