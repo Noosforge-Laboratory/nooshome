@@ -21,6 +21,7 @@ DEFAULTS = {
     "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}},
     "power": {"schedule_enabled": False},
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
+    "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine
     "noospire": False,                             # extra page for people who run NoosPire on this machine
     "db_max_mb": 400,
     "timezone": "Asia/Ho_Chi_Minh",

@@ -1,0 +1,16 @@
+[Unit]
+Description=NoosHome portal runner: runs the apps members deploy, in locked containers
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m nooshome portal-run
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=5
+TimeoutStopSec=40
+MemoryMax=200M
+UMask=0077
+
+[Install]
+WantedBy=default.target

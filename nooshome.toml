@@ -1,0 +1,4 @@
+# The example app of the portal: static files, nothing to install or build. See docs/PORTAL.md.
+[app]
+kind = "static"
+folder = "portal/example"

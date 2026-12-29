@@ -2,6 +2,12 @@
 
 All notable changes to NoosHome are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Portal: members of the GitHub organisation sign in, open the team's systems and ask to run a project. The Owner approves each app once on the new Portal page. See [docs/PORTAL.md](docs/PORTAL.md).
+- App runner: a separate service that builds and runs approved apps in containers without network. It calls out to the portal, so no port is opened.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

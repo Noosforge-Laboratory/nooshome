@@ -56,6 +56,7 @@
 | **AdGuard Home** | Số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo" |
 | **Cảnh báo** | Telegram hoặc webhook, báo một tin khi hồi phục |
 | **Terminal** | Shell trong trình duyệt, hoặc SSH sang máy đã lưu. Chỉ cho Owner, mặc định tắt |
+| **Portal** | Thành viên tổ chức GitHub của bạn xin đưa dự án lên chạy. Bạn duyệt một lần, app chạy tại đây trong container bị khóa. Mặc định tắt |
 
 ## Kiến trúc
 
@@ -139,6 +140,7 @@ Sau khi bật terminal hoặc cổng agent, chạy `systemctl --user restart noo
 |---|---|
 | [Hướng dẫn](docs/GUIDE.md) | Lệnh hay dùng và các bước cần `sudo` |
 | [API](docs/API.md) | Các endpoint và giao thức của agent (tiếng Anh) |
+| [Portal](docs/PORTAL.vi.md) | Đưa dự án lên, giới hạn và cách hoạt động |
 | [Nhật ký thay đổi](CHANGELOG.md) | Thay đổi ở từng phiên bản (tiếng Anh) |
 | [Tiến độ](PROGRESS.md) | Phần nào đã thử thật, phần nào mới mô phỏng |
 
