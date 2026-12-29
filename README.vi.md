@@ -41,7 +41,9 @@
 |---|---|
 | ![Nhiều máy trên một trang](docs/images/machines.png) | ![Các phiên Claude Code và chương trình trong terminal](docs/images/work.png) |
 
-Ảnh chụp với số liệu demo, giao diện tiếng Anh.
+![Portal: app của thành viên chờ chủ máy duyệt](docs/images/portal.png)
+
+Ảnh chụp thật từ chế độ demo, dùng số liệu giả lập, giao diện tiếng Anh.
 
 ## Tính năng
 
