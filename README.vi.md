@@ -1,12 +1,39 @@
-<img src="web/icon.svg" width="96" alt="">
+<a id="top"></a>
 
-# NoosHome
+<div align="center">
 
-Bảng điều khiển mạng nhà và máy chủ, tự chạy trên máy của bạn, có tiếng Việt và tiếng Anh.
+<img src="web/icon.svg" alt="NoosHome" width="96">
 
-[English](README.md) · **Tiếng Việt**
+<h1>NoosHome</h1>
+
+<p><b>Bảng điều khiển mạng nhà và máy chủ, tự chạy trên máy của bạn, có tiếng Việt và tiếng Anh</b></p>
+
+<p>Một trang cho biết cái gì đang chạy, cái gì hỏng và vì sao.<br>Chạy trên máy của bạn và luôn hỏi trước khi thay đổi.</p>
+
+<p>
+<img src="https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
+<img src="https://img.shields.io/badge/JavaScript-no_build-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="JavaScript">
+<img src="https://img.shields.io/badge/SQLite-history-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+<img src="https://img.shields.io/badge/systemd-user_services-30302f?style=flat-square&logo=systemd&logoColor=white" alt="systemd">
+<img src="https://img.shields.io/badge/Docker-optional-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2EAD33?style=flat-square" alt="Apache-2.0"></a>
+</p>
+
+<p>
+<a href="#cách-dùng"><b>Xem demo</b></a> · <a href="#cài-đặt"><b>Cài đặt</b></a> · <a href="#kiến-trúc"><b>Kiến trúc</b></a> · <a href="docs/API.md"><b>API</b></a> · <a href="#tài-liệu"><b>Tài liệu</b></a> · <a href="README.md"><b>English</b></a>
+</p>
+
+</div>
+
+---
 
 > **Trạng thái:** v0.3, giai đoạn đầu. Được làm và dùng trên một laptop Ubuntu. Theo dõi máy thứ hai và agent Windows chưa được thử trên máy thật. [PROGRESS.md](PROGRESS.md) ghi rõ phần nào đã thử thật, phần nào mới mô phỏng.
+
+> **Tác giả:** Nguyễn Huỳnh Đăng Nhựt ([@nhdnhut](https://github.com/nhdnhut))
+
+> **Vì sao làm**
+>
+> Một máy chủ ở nhà có container, dịch vụ, router, DNS và chặn quảng cáo, mỗi thứ một trang, một nhật ký riêng. Khi có thứ ngừng chạy, bạn phải lục từng nơi. NoosHome gom tất cả vào một trang, chỉ ra phần bị hỏng và cho xem bằng chứng.
 
 ![Tổng quan: cái gì đang chạy và cái gì cần xem](docs/images/home.png)
 
@@ -18,15 +45,41 @@ Bảng điều khiển mạng nhà và máy chủ, tự chạy trên máy của 
 
 ## Tính năng
 
-- **Máy chủ:** CPU, RAM, ổ đĩa, nhiệt độ, chương trình và dịch vụ systemd, có lịch sử
-- **Mọi máy:** nhiều máy trên một trang, có lịch sử và cảnh báo. Agent nhỏ chỉ gửi số đo, không nhận lệnh
-- **Lưu lượng:** dữ liệu đã dùng theo giờ, ngày, tháng, chương trình và container
-- **Đang làm:** phiên Claude Code, chương trình trong terminal, kết nối SSH
-- **Dịch vụ:** container Docker và stack Compose. Luôn xem trước rồi mới làm; cập nhật stack lỗi thì tự quay lại nếu còn image cũ
-- **Mạng:** thiết bị, cổng đang mở, mọi trang web máy đang chạy, kiểm tra router và DNS
-- **AdGuard Home:** số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo"
-- **Cảnh báo:** Telegram hoặc webhook, báo một tin khi hồi phục
-- **Terminal:** shell trong trình duyệt, hoặc SSH sang máy đã lưu. Chỉ cho Owner, mặc định tắt
+| Phần | Làm được gì |
+|---|---|
+| **Máy chủ** | CPU, RAM, ổ đĩa, nhiệt độ, chương trình và dịch vụ systemd, có lịch sử |
+| **Mọi máy** | Nhiều máy trên một trang, có lịch sử và cảnh báo. Agent nhỏ chỉ gửi số đo, không nhận lệnh |
+| **Lưu lượng** | Dữ liệu đã dùng theo giờ, ngày, tháng, chương trình và container |
+| **Đang làm** | Phiên Claude Code, chương trình trong terminal, kết nối SSH |
+| **Dịch vụ** | Container Docker và stack Compose. Luôn xem trước rồi mới làm; cập nhật stack lỗi thì tự quay lại nếu còn image cũ |
+| **Mạng** | Thiết bị, cổng đang mở, mọi trang web máy đang chạy, kiểm tra router và DNS |
+| **AdGuard Home** | Số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo" |
+| **Cảnh báo** | Telegram hoặc webhook, báo một tin khi hồi phục |
+| **Terminal** | Shell trong trình duyệt, hoặc SSH sang máy đã lưu. Chỉ cho Owner, mặc định tắt |
+
+## Kiến trúc
+
+```mermaid
+flowchart LR
+  you["Trình duyệt của bạn"] -- "127.0.0.1:8787<br/>Wi-Fi :8788" --> web["Trang web"]
+  web --> db[("SQLite")]
+  web -- "socket nội bộ" --> helper["Helper"]
+  helper --> sys["Docker · systemd"]
+  web -- "socket nội bộ" --> term["Terminal"]
+  agent["Agent trên máy khác"] -- "HMAC · TLS :8789<br/>chỉ gửi số đo" --> web
+  web --> alert["Telegram · webhook"]
+```
+
+| Lớp | Cách làm |
+|---|---|
+| Giao diện | JavaScript thuần, không có bước build |
+| Trang web | Thư viện chuẩn của Python, cập nhật trực tiếp bằng server-sent events |
+| Helper | Phần duy nhất nói chuyện với Docker và systemd. Chỉ nhận một danh sách thao tác ngắn |
+| Terminal | Dịch vụ riêng, nên shell đang mở không mất khi khởi động lại trang web |
+| Lưu trữ | SQLite trong thư mục cá nhân của bạn |
+| Agent | Một file Python. Gửi số đo có chữ ký, không nhận lệnh |
+
+Phần Wi-Fi, terminal và agent mặc định tắt.
 
 ## Cài đặt
 
@@ -82,12 +135,12 @@ Sau khi bật terminal hoặc cổng agent, chạy `systemctl --user restart noo
 
 ## Tài liệu
 
-- [Hướng dẫn](docs/GUIDE.md): lệnh hay dùng và các bước cần `sudo`
-- [API](docs/API.md) (tiếng Anh)
-- [Nhật ký thay đổi](CHANGELOG.md) (tiếng Anh)
-- [Tiến độ và tình trạng kiểm thử](PROGRESS.md)
-
-Viết bằng thư viện chuẩn của Python và JavaScript thuần, không có bước build.
+| Tài liệu | Nội dung |
+|---|---|
+| [Hướng dẫn](docs/GUIDE.md) | Lệnh hay dùng và các bước cần `sudo` |
+| [API](docs/API.md) | Các endpoint và giao thức của agent (tiếng Anh) |
+| [Nhật ký thay đổi](CHANGELOG.md) | Thay đổi ở từng phiên bản (tiếng Anh) |
+| [Tiến độ](PROGRESS.md) | Phần nào đã thử thật, phần nào mới mô phỏng |
 
 ## Đóng góp
 
@@ -100,3 +153,7 @@ Viết bằng thư viện chuẩn của Python và JavaScript thuần, không c�
 ## Giấy phép
 
 [Apache-2.0](LICENSE). Phần đi kèm: [phông chữ](web/FONT-LICENSES.txt) theo SIL Open Font License, [xterm.js](web/XTERM-LICENSE.txt) theo MIT.
+
+---
+
+<p align="center"><sub>Thực hiện bởi <b><a href="https://github.com/Noosforge-Laboratory">Noosforge</a></b> · <a href="#top">Về đầu trang ↑</a></sub></p>

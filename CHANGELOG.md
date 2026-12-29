@@ -2,11 +2,6 @@
 
 All notable changes to NoosHome are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
-
-### Changed
-- README in English and Vietnamese follows the Noosforge template, with new screenshots.
-
 ## [0.3.0] - 2026-12-29
 
 ### Added
@@ -16,6 +11,7 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Saved SSH machines, opened in the browser terminal with the SSH keys the server already has.
 
 ### Changed
+- README in English and Vietnamese follows the Noosforge template, with new screenshots.
 - Pairing moved from Settings to the Machines page.
 - The agent port waits for its network address instead of stopping the console.
 

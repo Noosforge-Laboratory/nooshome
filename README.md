@@ -1,12 +1,39 @@
-<img src="web/icon.svg" width="96" alt="">
+<a id="top"></a>
 
-# NoosHome
+<div align="center">
 
-Self-hosted home network and server console, in Vietnamese and English.
+<img src="web/icon.svg" alt="NoosHome" width="96">
 
-**English** · [Tiếng Việt](README.vi.md)
+<h1>NoosHome</h1>
+
+<p><b>Self-hosted home network and server console, in Vietnamese and English</b></p>
+
+<p>One page shows what is running, what is broken and why.<br>It runs on your own machine and asks before it changes anything.</p>
+
+<p>
+<img src="https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
+<img src="https://img.shields.io/badge/JavaScript-no_build-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="JavaScript">
+<img src="https://img.shields.io/badge/SQLite-history-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+<img src="https://img.shields.io/badge/systemd-user_services-30302f?style=flat-square&logo=systemd&logoColor=white" alt="systemd">
+<img src="https://img.shields.io/badge/Docker-optional-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2EAD33?style=flat-square" alt="Apache-2.0"></a>
+</p>
+
+<p>
+<a href="#usage"><b>Try the demo</b></a> · <a href="#install"><b>Install</b></a> · <a href="#architecture"><b>Architecture</b></a> · <a href="docs/API.md"><b>API</b></a> · <a href="#documentation"><b>Documentation</b></a> · <a href="README.vi.md"><b>Tiếng Việt</b></a>
+</p>
+
+</div>
+
+---
 
 > **Status:** v0.3, early. Built and used on one Ubuntu laptop. Watching a second machine and the Windows agent have not been tried on real machines yet. [PROGRESS.md](PROGRESS.md) (in Vietnamese) lists what was tested for real and what was only simulated.
+
+> **Author:** Nguyễn Huỳnh Đăng Nhựt ([@nhdnhut](https://github.com/nhdnhut))
+
+> **Why we built it**
+>
+> A home server has containers, services, a router, DNS and ad blocking, each with its own page and its own logs. When something stops, you have to look through all of them. NoosHome puts them on one page, says which part is broken, and shows the evidence.
 
 ![Overview: what is running and what needs a look](docs/images/home.png)
 
@@ -18,15 +45,41 @@ Screenshots use made-up demo data.
 
 ## Features
 
-- **Host:** CPU, memory, disks, temperature, programs and systemd services, with history
-- **Machines:** several machines on one page, with history and alerts. A small agent sends measurements and takes no commands
-- **Traffic:** data used per hour, day, month, program and container
-- **Working now:** open Claude Code sessions, programs in terminals, SSH connections
-- **Services:** Docker containers and Compose stacks. You see a preview before anything changes, and a failed stack update is rolled back when the old images are available
-- **Network:** devices, open ports, every web page this machine serves, router and DNS checks
-- **AdGuard Home:** statistics, rules, pause, and a 7-step check for "why do I still see ads?"
-- **Alerts:** Telegram or webhook, with one message when things recover
-- **Terminal:** a shell in the browser, or SSH to a saved machine. Owner only, off by default
+| Part | What it does |
+|---|---|
+| **Host** | CPU, memory, disks, temperature, programs and systemd services, with history |
+| **Machines** | Several machines on one page, with history and alerts. A small agent sends measurements and takes no commands |
+| **Traffic** | Data used per hour, day, month, program and container |
+| **Working now** | Open Claude Code sessions, programs in terminals, SSH connections |
+| **Services** | Docker containers and Compose stacks. You see a preview before anything changes, and a failed stack update is rolled back when the old images are available |
+| **Network** | Devices, open ports, every web page this machine serves, router and DNS checks |
+| **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
+| **Alerts** | Telegram or webhook, with one message when things recover |
+| **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  you["Your browser"] -- "127.0.0.1:8787<br/>Wi-Fi :8788" --> web["Web console"]
+  web --> db[("SQLite")]
+  web -- "local socket" --> helper["Helper"]
+  helper --> sys["Docker · systemd"]
+  web -- "local socket" --> term["Terminal"]
+  agent["Agent on another machine"] -- "HMAC · TLS :8789<br/>measurements only" --> web
+  web --> alert["Telegram · webhook"]
+```
+
+| Layer | Implementation |
+|---|---|
+| Interface | Plain JavaScript, no build step |
+| Web console | Python standard library, live updates over server-sent events |
+| Helper | The only part that talks to Docker and systemd. It accepts a short list of operations |
+| Terminal | A separate service, so open shells survive a restart of the console |
+| Storage | SQLite in your home folder |
+| Agent | One Python file. It sends signed measurements and takes no commands |
+
+The Wi-Fi, terminal and agent parts are off by default.
 
 ## Install
 
@@ -82,12 +135,12 @@ After turning on the terminal or the agent port, run `systemctl --user restart n
 
 ## Documentation
 
-- [Guide](docs/GUIDE.md): common commands and the steps that need `sudo` (in Vietnamese, with a short English summary)
-- [API](docs/API.md)
-- [Changelog](CHANGELOG.md)
-- [Progress and test status](PROGRESS.md) (in Vietnamese)
-
-It is written with the Python standard library and plain JavaScript, with no build step.
+| Document | Content |
+|---|---|
+| [Guide](docs/GUIDE.md) | Common commands and the steps that need `sudo` (in Vietnamese, with a short English summary) |
+| [API](docs/API.md) | Endpoints and the agent protocol |
+| [Changelog](CHANGELOG.md) | What changed in each version |
+| [Progress](PROGRESS.md) | What was tested for real and what was simulated (in Vietnamese) |
 
 ## Contributing
 
@@ -100,3 +153,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for this project, and the [Noosforge gui
 ## License
 
 [Apache-2.0](LICENSE). Bundled parts: [fonts](web/FONT-LICENSES.txt) under the SIL Open Font License, [xterm.js](web/XTERM-LICENSE.txt) under MIT.
+
+---
+
+<p align="center"><sub>Built by <b><a href="https://github.com/Noosforge-Laboratory">Noosforge</a></b> · <a href="#top">Back to top ↑</a></sub></p>
