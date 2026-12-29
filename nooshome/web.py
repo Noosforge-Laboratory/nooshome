@@ -31,18 +31,29 @@ def text(v, limit, name="value"):
     return v.strip()
 
 class App:
-    def __init__(self, cfg, db, auth, hub, actions): self.cfg, self.db, self.auth, self.hub, self.actions, self.streams, self.tests, self.slow = cfg, db, auth, hub, actions, 0, {}, threading.BoundedSemaphore(4); self.lan = None; self.lan_error = None; self.open_terms, self.watching = {}, 0; self.terms = SocketClient(term.path(cfg)); self.portal = SocketClient(os.path.join(cfg.dir, "portal", "portal.sock")); self.working = working.Working()
+    def __init__(self, cfg, db, auth, hub, actions): self.cfg, self.db, self.auth, self.hub, self.actions, self.streams, self.tests, self.slow = cfg, db, auth, hub, actions, 0, {}, threading.BoundedSemaphore(4); self.lan = None; self.lan_error = None; self.lan_lock = threading.RLock(); self.open_terms, self.watching = {}, 0; self.terms = SocketClient(term.path(cfg)); self.portal = SocketClient(os.path.join(cfg.dir, "portal", "portal.sock")); self.working = working.Working()
     def lan_start(self):
+        with self.lan_lock:
+            if not self.lan: self._lan_open()
+    def _lan_open(self):
         from .agents import make_cert
-        n = self.cfg["lan"]; crt, key, tag = (os.path.join(self.cfg.dir, "lan." + x) for x in ("crt", "key", "addr")); self.lan_error = None
+        n = self.cfg["lan"]; crt, key, tag = (os.path.join(self.cfg.dir, "lan." + x) for x in ("crt", "key", "addr")); before, self.lan_error = self.lan_error, None
         try:
             if not os.path.exists(crt) or not os.path.exists(tag) or open(tag).read() != n["address"]:
                 make_cert(self.cfg.dir, "lan", [n["address"]])
                 with open(tag, "w") as f: f.write(n["address"])
             self.lan = Server(self, (n["address"], n["port"]), [n["address"], *self.cfg["hosts"]], tls_context(crt, key), n["allow"]); threading.Thread(target=self.lan.serve_forever, daemon=True).start()
-        except (OSError, ValueError, __import__("subprocess").SubprocessError) as e: self.lan = None; self.lan_error = L(f"Không mở được cổng LAN: {type(e).__name__}", f"Could not open the LAN port: {type(e).__name__}"); self.db.event("bad", "lan", self.lan_error, source="nooshome")
+        except (OSError, ValueError, __import__("subprocess").SubprocessError) as e:
+            self.lan = None; self.lan_error = L(f"Không mở được cổng LAN: {type(e).__name__}", f"Could not open the LAN port: {type(e).__name__}")
+            if self.lan_error != before: self.db.event("bad", "lan", self.lan_error, source="nooshome")
+    def lan_keep(self, every=1):
+        """At boot the network card may get its address after NoosHome starts, so keep trying while the LAN port should be open."""
+        while not self.hub.stop.wait(every):
+            if self.cfg["lan"]["enabled"] and not self.lan:
+                self.lan_start()
+                if self.lan: self.db.event("ok", "lan", L("Đã mở cổng LAN", "The LAN port is open"), source="nooshome")
     def lan_stop(self):
-        s, self.lan = self.lan, None
+        with self.lan_lock: s, self.lan = self.lan, None
         if s: s.shutdown(); s.server_close()
     def lan_info(self):
         from .agents import fingerprint

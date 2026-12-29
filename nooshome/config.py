@@ -7,7 +7,7 @@ DEFAULTS = {
     "lan": {"enabled": False, "address": "", "port": 8788, "allow": []},
     "agents": {"enabled": False, "address": "", "port": 8789},
     "helper_socket": "",
-    "intervals": {"host": 5, "docker": 10, "network": 30, "devices": 60},
+    "intervals": {"host": 5, "docker": 10, "network": 10, "services": 30, "devices": 60},
     "probes": [
         {"id": "https-cloudflare", "name": "Cloudflare", "type": "https", "target": "https://cloudflare.com/cdn-cgi/trace"},
         {"id": "https-google", "name": "Google", "type": "https", "target": "https://www.google.com/generate_204"},
@@ -26,7 +26,7 @@ DEFAULTS = {
     "db_max_mb": 400,
     "timezone": "Asia/Ho_Chi_Minh",
 }
-INTERVAL_MIN = {"host": 2, "docker": 5, "network": 10, "devices": 30}
+INTERVAL_MIN = {"host": 2, "docker": 5, "network": 10, "services": 10, "devices": 30}
 
 def merge(base, over):
     for k, v in over.items():

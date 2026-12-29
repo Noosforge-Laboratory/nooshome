@@ -13,7 +13,7 @@ from .traffic import Traffic, connections, meter
 
 class RealSource:
     demo = False
-    def __init__(self, cfg): self.cfg, self.sampler, self.procs = cfg, host.HostSampler(cfg["intervals"]["host"]), host.Processes(); self.scan = Ports(); self.pages = Links()
+    def __init__(self, cfg): self.cfg, self.sampler, self.procs = cfg, host.HostSampler(cfg["intervals"]["host"]), host.Processes(); self.quick = host.HostSampler(cfg["intervals"]["host"]); self.scan = Ports(); self.pages = Links()
     facts = staticmethod(host.facts); neighbours = staticmethod(host.neighbours); sockets = staticmethod(host.sockets); addresses = staticmethod(host.addresses)
     flows = staticmethod(connections); meter = staticmethod(meter); card_bytes = staticmethod(host.card_bytes); wifi_dns = staticmethod(host.wifi_dns); firewall = staticmethod(firewall)
     def ports(self, cts, cards): return self.scan.sample(cts, cards)
@@ -21,6 +21,7 @@ class RealSource:
     updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy)
     ping = staticmethod(net.ping); check = staticmethod(net.check); ask = staticmethod(net.dns_query)
     def host_sample(self): return self.sampler.sample()
+    def live_sample(self): return self.quick.sample()
     def processes(self): return self.procs.sample()
     def dns(self): a = self.cfg["adguard"]; return net.dns_query(a["dns_address"], self.cfg["dns_name"], a["dns_port"])
     def adguard(self):
@@ -37,7 +38,7 @@ class Hub:
         self.notifier = Notifier(cfg, db); self.alerts = Alerts(db, self._notify); self.state, self.lock, self.subs, self.stop = {}, threading.RLock(), set(), threading.Event()
         self.fail = collections.Counter(); self.prev_ct, self.restarts, self.jobs, self.down, self.failed_units = {}, {}, {}, {}, set(); self.oom = None; self.router_api = None; self.threads = []; self.proc_lock = threading.Lock(); self.auto_fail = collections.Counter()
         for r in db.q("SELECT * FROM outages WHERE end IS NULL"): self.down[r["subject"]] = r["id"]
-        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None
+        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0
     # ---- publishing
     def _notify(self, kind, inc):
         if not self.src.demo: self.notifier.push(kind, inc)
@@ -79,7 +80,8 @@ class Hub:
         if last and last["t"] and now - last["t"] > 90: self.db.event("info", "gap", L("Không có số đo trong lúc NoosHome tắt", "No measurements while NoosHome was off"), L(f"{(now - last['t']) // 60} phút", f"{(now - last['t']) // 60} min"), source="nooshome", t=now)
         self.put("facts", self.src.facts(), step=86400); i = self.cfg["intervals"]; self.traffic.restore(self.data("facts")["boot"], now)
         self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5)
-        self.loop("net", i["network"], self.do_net, 1); self.loop("services", i["network"], self.do_services, 3); self.loop("devices", i["devices"], self.do_devices, 2); self.loop("adguard", 60, self.do_adguard, 2); self.loop("router", 60, self.do_router, 2.5)
+        if not self.src.demo: self.loop("live", 1, self.do_live, 1.2)
+        self.loop("net", i["network"], self.do_net, 1); self.loop("services", i["services"], self.do_services, 3); self.loop("devices", i["devices"], self.do_devices, 2); self.loop("adguard", 60, self.do_adguard, 2); self.loop("router", 60, self.do_router, 2.5)
         if self.cfg["noospire"]: self.loop("noospire", 60, self.do_noospire, 4)
         self.loop("agents", 30, self.do_agents, 5); self.loop("upkeep", 60, self.upkeep, 30); self.loop("timers", 2, self.do_due, 6); self.loop("traffic", 2, self.do_traffic, 3); self.loop("speed", 2, self.do_speed, 1); self.loop("ports", 30, self.do_ports, 4); self.loop("links", 60, self.do_links, 7); self.loop("adblock", 300, self.do_adblock, 5)
     def close(self):
@@ -91,13 +93,21 @@ class Hub:
     def do_host(self):
         s = self.src.host_sample(); step = self.cfg["intervals"]["host"]; t = s["t"]; r = self.alerts.rules
         if s["gap"]: self.db.event("info", "gap", L("Máy vừa ngủ hoặc bộ đo bị dừng", "The machine slept or measuring paused"), L(f"Không có số đo trong {round(s['gap'] / 60, 1)} phút", f"No measurements for {round(s['gap'] / 60, 1)} min"), source="host", t=t)
-        self.db.add(t, host.series(s), step); self.put("host", s, step=step); m = s["mem"]; ev = lambda name: {"series": name, "t": t}
+        self.db.add(t, host.series(s), step); m = s["mem"]; ev = lambda name: {"series": name, "t": t}
+        if time.monotonic() - self.live_at > 3: self.put("host", s, step=step)      # an open page already gets newer numbers from do_live
         self.alerts.observe("cpu_high", "host", None if s["cpu"] is None else s["cpu"] > r["cpu_high"]["threshold"], f"{s['cpu']} %", ev("cpu"), t)
         pct = round(100 * m["available"] / m["total"], 1); self.alerts.observe("ram_low", "host", pct < r["ram_low"]["threshold"], L(f"còn {pct} %", f"{pct} % left"), ev("ram.available"), t)
         for d in s["disks"]: self.alerts.observe("disk_full", d["mount"], d["pct"] > r["disk_full"]["threshold"], f"{d['pct']} %", ev("disk"), t)
         if s["oom"] is not None:
             if self.oom is not None and s["oom"] > self.oom: self.alerts.once("oom", "host", r["oom"]["name"], f"+{s['oom'] - self.oom}", ev("ram.available"), t)
             self.oom = s["oom"]
+    def do_live(self):
+        """The same host numbers every second while a page is open. History and alerts stay with do_host."""
+        with self.lock: seen = bool(self.subs)
+        if not seen: return
+        s = self.src.live_sample()
+        if s["cpu"] is None: return                           # first reading after a pause: no rates yet
+        self.live_at = time.monotonic(); self.put("host", s, step=self.cfg["intervals"]["host"])
     def sample_procs(self):
         with self.proc_lock:
             s = self.state.get("procs")
@@ -158,9 +168,9 @@ class Hub:
         gf, df = self.streak("gateway", bool(g and g["ok"])), self.streak("dns", d["ok"]); nf = self.streak("internet", inet is not False)
         self.alerts.observe("gateway_down", "router", gf >= r["gateway_down"]["threshold"], gw or L("Không có đường mặc định", "No default route"), {"series": "net.gateway", "t": t})
         self.alerts.observe("dns_down", "dns", df >= r["dns_down"]["threshold"], L(f"{df} lần liên tiếp", f"{df} in a row"), {"series": "net.dns", "t": t})
-        parent = gf >= 2 or df >= 2                           # the router or DNS already explains it: no child alert
+        parent = gf >= 4 or df >= 4                           # the router or DNS already explains it: no child alert
         self.alerts.observe("internet_down", "internet", None if parent else nf >= r["internet_down"]["threshold"], L(f"{nf} lần liên tiếp", f"{nf} in a row"), {"series": "net.https", "t": t})
-        for k, f in (("gateway", gf), ("dns", df), ("internet", nf)): self.outage(k, f >= 3)
+        for k, f in (("gateway", gf), ("dns", df), ("internet", nf)): self.outage(k, f >= 7)                          # 7 checks, 10 seconds apart: one minute
         ok = [p["ms"] for p in web if p["ok"]]
         self.db.add(t, {"net.gateway": g["ms"] if g and g["ok"] else None, "net.dns": d["ms"] if d["ok"] else None, "net.https": min(ok) if ok else None, "up.gateway": int(bool(g and g["ok"])), "up.dns": int(d["ok"]), "up.internet": None if inet is None else int(inet)}, step)
         verdict = "gateway" if not (g and g["ok"]) and not inet else "dns" if not d["ok"] else "internet" if inet is False else "ok"
@@ -205,7 +215,7 @@ class Hub:
             res = [r for r in res if r["ok"]]; out.append({"who": who, "server": server, "asked": len(res), "blocked": sum(not [x for x in r["answers"] if x not in ("0.0.0.0", "::")] for r in res)})
         self.put("adblock", out, step=300)
     def do_services(self):
-        rows = self.db.q("SELECT * FROM services WHERE enabled=1"); step = self.cfg["intervals"]["network"]; out = []; res = {}; th = self.alerts.rules["service_down"]["threshold"]; days = self.alerts.rules["cert_soon"]["threshold"]
+        rows = self.db.q("SELECT * FROM services WHERE enabled=1"); step = self.cfg["intervals"]["services"]; out = []; res = {}; th = self.alerts.rules["service_down"]["threshold"]; days = self.alerts.rules["cert_soon"]["threshold"]
         def one(s): res[s["id"]] = self.src.check(s["type"], s["target"])
         for i in range(0, len(rows), 8):
             ts = [threading.Thread(target=one, args=(s,), daemon=True) for s in rows[i:i + 8]]

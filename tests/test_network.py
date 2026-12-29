@@ -28,12 +28,12 @@ class RealPackets(unittest.TestCase):
     def test_silent_port_is_not_dns(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); self.assertEqual(net.dns_query("127.0.0.1", "a.example", s.getsockname()[1], timeout=.3)["error"], "timeout"); s.close()
 class Verdicts(AppCase):
-    def net(self, gw, dns, web): self.src.ping = lambda ip: {"ok": gw, "ms": 1, "error": None}; self.src.dns = lambda: {"ok": dns, "ms": 1, "error": None, "server": "x"}; self.src.check = lambda k, t: {"ok": web, "ms": 1, "error": None}; [self.hub.do_net() for _ in range(3)]; return self.hub.data("net")["verdict"], {i["rule"] for i in self.hub.alerts.open() if i["state"] == "firing"} & {"dns_down", "gateway_down", "internet_down"}
+    def net(self, gw, dns, web): self.src.ping = lambda ip: {"ok": gw, "ms": 1, "error": None}; self.src.dns = lambda: {"ok": dns, "ms": 1, "error": None, "server": "x"}; self.src.check = lambda k, t: {"ok": web, "ms": 1, "error": None}; [self.hub.do_net() for _ in range(7)]; return self.hub.data("net")["verdict"], {i["rule"] for i in self.hub.alerts.open() if i["state"] == "firing"} & {"dns_down", "gateway_down", "internet_down"}
     def test_gateway_ok_dns_fails(self): self.assertEqual(self.net(True, False, False), ("dns", {"dns_down"}))
     def test_gateway_fails(self): self.assertEqual(self.net(False, True, False), ("gateway", {"gateway_down"}))
     def test_ping_blocked_is_not_an_outage(self): self.assertEqual(self.net(False, True, True)[0], "ok")
     def test_internet_only(self): self.assertEqual(self.net(True, True, False), ("internet", {"internet_down"}))
-    def test_one_failure_is_not_an_outage(self): self.src.dns = lambda: {"ok": False, "ms": None, "error": "timeout", "server": "x"}; self.hub.do_net(); self.assertFalse([i for i in self.hub.alerts.open() if i["rule"] == "dns_down" and i["state"] == "firing"])
+    def test_under_a_minute_is_not_an_outage(self): self.src.dns = lambda: {"ok": False, "ms": None, "error": "timeout", "server": "x"}; [self.hub.do_net() for _ in range(6)]; self.assertFalse([i for i in self.hub.alerts.open() if i["rule"] == "dns_down" and i["state"] == "firing"])
     def test_dns_fine_one_app_stopped(self):
         self.db.run("INSERT INTO services(name,type,target,container) VALUES('Git','http','http://git.example/','home-git'),('Notes','http','http://notes.example/','notes-app')"); self.helper.s["home-git"]["state"] = "exited"; self.hub.do_docker(); self.src.check = lambda k, t: {"ok": "git" not in t, "ms": 5, "error": "refused" if "git" in t else None}; [self.hub.do_services() for _ in range(3)]; f = [i for i in self.hub.alerts.open() if i["rule"] == "service_down"]; self.assertEqual([i["target"] for i in f], ["Git"]); self.assertIn("home-git", f[0]["value"]); self.assertNotIn("dns_down", {i["rule"] for i in self.hub.alerts.open()})
 class LostSources(AppCase):
