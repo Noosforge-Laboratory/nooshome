@@ -9,7 +9,7 @@ from .agents import AgentError
 from .auth import ROLES, AuthError, Locked, hash_password
 from .config import INTERVAL_MIN
 from .db import RANGES
-from .helper import Client as SocketClient, Refused
+from .helper import Client as SocketClient, HelperDown, Refused
 from .i18n import L
 from .traffic import SPANS
 
@@ -31,7 +31,7 @@ def text(v, limit, name="value"):
     return v.strip()
 
 class App:
-    def __init__(self, cfg, db, auth, hub, actions): self.cfg, self.db, self.auth, self.hub, self.actions, self.streams, self.tests, self.slow = cfg, db, auth, hub, actions, 0, {}, threading.BoundedSemaphore(4); self.lan = None; self.lan_error = None; self.open_terms, self.watching = {}, 0; self.terms = SocketClient(term.path(cfg)); self.working = working.Working()
+    def __init__(self, cfg, db, auth, hub, actions): self.cfg, self.db, self.auth, self.hub, self.actions, self.streams, self.tests, self.slow = cfg, db, auth, hub, actions, 0, {}, threading.BoundedSemaphore(4); self.lan = None; self.lan_error = None; self.open_terms, self.watching = {}, 0; self.terms = SocketClient(term.path(cfg)); self.portal = SocketClient(os.path.join(cfg.dir, "portal", "portal.sock")); self.working = working.Working()
     def lan_start(self):
         from .agents import make_cert
         n = self.cfg["lan"]; crt, key, tag = (os.path.join(self.cfg.dir, "lan." + x) for x in ("crt", "key", "addr")); self.lan_error = None
@@ -281,6 +281,43 @@ def term_input(h, a, u, q, b, i):
 def term_resize(h, a, u, q, b, i): term_gate(h, a, u); a.terms.call("resize", id=i, cols=int(num(b.get("cols"), 10, 600)), rows=int(num(b.get("rows"), 2, 400))); return {"ok": True}
 @route("DELETE", "/api/terms/<i>", "owner")
 def term_close(h, a, u, q, b, i): term_gate(h, a, u); a.terms.call("close", timeout=30, id=i); a.db.audit(u["name"], "terminal.close", i); return {"ok": True}
+# ---- portal: members' apps. The runner (portal.py) checks everything again; this only decides who may ask it
+PORTAL_VERBS = ("approve", "refuse", "start", "stop", "redeploy", "public", "remove")
+def portal_cfg(a): return a.cfg.data.get("portal") or {}
+def portal_call(a, op, **args):
+    if a.hub.src.demo: return a.hub.src.po.call(op, **args)
+    if not portal_cfg(a).get("enabled"): raise Bad(L("Portal đang tắt. Bật bằng lệnh nooshome portal enable", "The portal is off. Turn it on with nooshome portal enable"), 409)
+    return a.portal.call(op, timeout=30, **args)
+PORTAL_DOWN = L("Tiến trình portal không trả lời", "The portal process does not answer")
+def portal_name(n):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", n): raise Bad(L("Tên app không hợp lệ", "Bad app name"))
+    return n
+@route("GET", "/api/portal", "owner")
+def portal_list(h, a, u, q, b):
+    if not a.hub.src.demo and not portal_cfg(a).get("enabled"): return {"enabled": False, "url": portal_cfg(a).get("url", "")}
+    try: return {**portal_call(a, "list"), "enabled": True}
+    except HelperDown: return {"enabled": True, "down": True}
+@route("GET", "/api/portal/<name>/logs", "owner")
+def portal_logs(h, a, u, q, b, name):
+    try: r = portal_call(a, "logs", name=portal_name(name))
+    except HelperDown: raise Bad(PORTAL_DOWN, 503)
+    except Refused as e: raise Bad(str(e), 409)
+    return {"text": r if isinstance(r, str) else r.get("text") or ""}
+@route("POST", "/api/portal/<name>/<verb>", "owner")
+def portal_do(h, a, u, q, b, name, verb):
+    portal_name(name); args = {}
+    if verb not in PORTAL_VERBS: raise Bad(L("Thao tác không hợp lệ", "Unknown action"))
+    if verb == "approve":
+        if not re.fullmatch(r"[0-9a-f]{40}", str(b.get("sha"))): raise Bad(L("Thiếu mã commit đã xem", "The commit you looked at is missing"))
+        args["sha"] = b["sha"]
+    if verb == "public":
+        if not isinstance(b.get("on"), bool): raise Bad(L("Giá trị không hợp lệ", "Bad value"))
+        args["on"] = b["on"]
+    note = lambda result: a.db.audit(u["name"], "portal." + verb, name, json.dumps(args) if args else "", result)
+    try: portal_call(a, verb, name=name, **args)
+    except HelperDown: note("no answer"); raise Bad(PORTAL_DOWN, 503)      # it may still have been done, so it is written down
+    except Refused as e: note("refused: " + str(e).split("\x1f")[-1]); raise Bad(str(e), 409)
+    note("ok"); return {"ok": True}
 # ---- settings, backups, machines, automation
 def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token")}}
 @route("GET", "/api/settings", "owner")

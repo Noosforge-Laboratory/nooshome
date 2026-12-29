@@ -64,6 +64,11 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/terms/<id>/resize` | owner | cols, rows |
 | DELETE | `/api/terms/<id>` | owner | end a shell and everything in it |
 | GET | `/api/terms/<id>/stream` | owner | its output as server-sent events; the event id is the position, so a reconnect misses nothing |
+| GET | `/api/portal` | owner | members' apps, limits and the connection. `enabled: false` when off, `down: true` when the runner does not answer |
+| GET | `/api/portal/<name>/logs` | owner | build and run log of one app, secrets masked |
+| POST | `/api/portal/<name>/approve` | owner | let the app run. sha: the commit you looked at; refused if the code changed since |
+| POST | `/api/portal/<name>/public` | owner | on: true for anyone, false for members only |
+| POST | `/api/portal/<name>/<verb>` | owner | refuse, start, stop, redeploy or remove. All portal changes are in the audit log |
 | GET | `/api/stream` | viewer | server-sent events with new measurements; ends when the session does |
 
 Plan kinds: `container` (start, stop, restart), `unit` (restart), `adguard` (pause, resume, add_rule, remove_rule, set_upstreams), `device` (pause, resume, OpenWrt only), `stack` (update), `power` (reboot, poweroff). No plan runs a free command or deletes anything. Only the terminal runs commands. It is off until `nooshome terminal enable`, needs the Owner and the password again, refuses requests from the Internet (Funnel or a public address), and writes unlock, open and close to the audit log. What is typed is not logged.

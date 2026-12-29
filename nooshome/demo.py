@@ -1,5 +1,5 @@
 """A made-up home for trying the interface. It has its own database and never touches a real system."""
-import json, math, random, time
+import hashlib, json, math, random, time
 from .adguard import AdGuardError
 from .helper import Refused, fingerprint
 from .i18n import L
@@ -56,6 +56,28 @@ MACHINES = [("d00000000001", "nas", "Linux", 6, 8, [("/", 120, 38.0), ("/tank", 
 def machine_sample(i, t):
     _, _, os_, cpu, gb, *_ = MACHINES[i]; r = random.Random(int(t) // 30 + i * 7919); b = wave(t, phase=.1 + i * .2) ** 2
     return {"cpu": round(cpu * (.6 + 2 * b) + r.random() * 3, 1), "ram.total": gb * GB, "ram.available": int(gb * GB * (.55 - .25 * b + r.random() * .02)), "disk.pct": MACHINES[i][5][0][2], "net.rx": int(4e5 * b * r.random() + 2e3), "net.tx": int(9e4 * b * r.random() + 9e2), **({} if os_ == "Windows" else {"temp": round(39 + 14 * b + i, 1)})}
+TOML = '[app]\nkind = "node"\ninstall = ["npm ci"]\nbuild = ["npm run build"]\nstart = "node server.js"\n'
+class DemoPortal:
+    """Same calls as the portal runner, but it only changes this list."""
+    def __init__(self):
+        now = int(time.time()); sha = lambda n: hashlib.sha1(f"demo {n}".encode()).hexdigest()
+        def app(name, by, status, ago, manifest, message, error=None, public=False):
+            live = status == "running"; return {"name": name, "repo": name, "org": "example-org", "by": by, "uid": 1000 + len(name), "status": status, "sha": sha(name), "error": error, "public": public, "live": live, "approved": status not in ("waiting", "refused"), "at": now - ago, "manifest": manifest, "commit": {"sha": sha(name), "message": message, "author": by, "at": now - ago - 1500}}
+        self.apps = [app("book-club", "linh-demo", "waiting", 600, TOML, "Add the reading list page\n\nMembers can vote for the next book."), app("bus-times", "sam-demo", "waiting", 7200, '[app]\nkind = "python"\ninstall = ["pip install -r requirements.txt --target /app/lib"]\nstart = "PYTHONPATH=/app/lib python app.py"\n', "Read the timetable from a file"),
+            app("event-map", "linh-demo", "running", 90000, TOML, "Show rooms on the map", public=True), app("quiz-night", "an-demo", "running", 200000, TOML, "Shuffle the questions", error=L("Bản mới build lỗi, bản cũ vẫn đang chạy", "The new version did not build, the old one is still running")), app("style-guide", "sam-demo", "building", 60, '[app]\nkind = "static"\nbuild = ["npm run build"]\nfolder = "dist"\n', "New colours"),
+            app("seat-finder", "an-demo", "failed", 5000, TOML, "Use the new API", error=L("App không trả lời trong 60 giây", "The app did not answer within 60 seconds")), app("old-poll", "sam-demo", "stopped", 900000, TOML, "Close the poll")]
+    def call(self, op, timeout=0, name="", **a):
+        if op == "list": return {"connected": True, "url": "https://portal.example", "limits": {"running": 2, "memory_mb": 512}, "apps": [dict(x) for x in self.apps]}
+        x = next((x for x in self.apps if x["name"] == name), None)
+        if not x: raise Refused(L("Không thấy app này", "App not found"))
+        if op == "logs": return "".join(f"{time.strftime('%H:%M:%S', time.gmtime(x['at'] + i))} demo {name}: request {i} finished in {i % 7 + 3} ms\n" for i in range(40))
+        if op == "approve":
+            if a["sha"] != x["commit"]["sha"]: raise Refused(L("Code đã đổi, hãy xem lại", "The code changed, look again"))
+            x.update(approved=True, status="running", live=True)
+        elif op == "remove": self.apps.remove(x)
+        elif op == "public": x["public"] = a["on"]
+        else: x.update(status={"refuse": "refused", "stop": "stopped"}.get(op, "running"), live=op in ("start", "redeploy"), error=None)
+        x["at"] = int(time.time()); return {"ok": True}
 class DemoSource:
     demo = True
     def machines(self, db):
@@ -64,7 +86,7 @@ class DemoSource:
         for i, (aid, name, os_, _, _, disks, failed, cts) in enumerate(MACHINES[:2]):
             s = machine_sample(i, now); info = {"hostname": name, "os": os_ + (" 11" if os_ == "Windows" else " 6.8"), "uptime": str(now % 900000), "last": s, "disks": [{"mount": m, "total": g * 10**9, "free": int(g * 1e9 * (1 - p / 100)), "pct": p} for m, g, p in disks], "failed": failed, "containers": None if cts is None else [{"name": c, "state": "running", "unhealthy": False} for c in cts]}
             if db.run("UPDATE agents SET seen=?, info=? WHERE id=?", (now, json.dumps(info), aid))[0]: db.add(now, {f"agent.{aid}.{k}": v for k, v in s.items()}, 30)
-    def __init__(self): self.ag, self.rt = FakeAdGuard(), FakeRouter()
+    def __init__(self): self.ag, self.rt, self.po = FakeAdGuard(), FakeRouter(), DemoPortal()
     def ask(self, server, name, port=53, proto="udp", timeout=3): self.ag.asked = (*self.ag.asked[-9:], name); return {"server": server, "port": port, "proto": proto, "name": name, "ok": True, "ms": 6.2 if proto == "udp" else 8.9, "rcode": "NOERROR", "answers": ["0.0.0.0" if "google" in name or "doubleclick" in name else "203.0.113.7"]}      # the demo sends no packet
     def facts(self): return {"hostname": "demo-server", "model": "Demo", "cpu": "Demo CPU", "cores": 8, "os": "Ubuntu 24.04 LTS", "kernel": "demo", "boot": int(time.time()) - 500000, "container": False, "gpu": None, "smart": L("Dữ liệu demo", "Demo data")}
     def host_sample(self): return host_sample(time.time())

@@ -56,6 +56,7 @@ Screenshots use made-up demo data.
 | **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
 | **Alerts** | Telegram or webhook, with one message when things recover |
 | **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |
+| **Portal** | Members of your GitHub organisation ask to put a project online. You approve it once, and it runs here in a locked container. Off by default |
 
 ## Architecture
 
@@ -139,6 +140,7 @@ After turning on the terminal or the agent port, run `systemctl --user restart n
 |---|---|
 | [Guide](docs/GUIDE.md) | Common commands and the steps that need `sudo` (in Vietnamese, with a short English summary) |
 | [API](docs/API.md) | Endpoints and the agent protocol |
+| [Portal](docs/PORTAL.md) | Putting a project online, limits, how it works and how to set it up |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 | [Progress](PROGRESS.md) | What was tested for real and what was simulated (in Vietnamese) |
 

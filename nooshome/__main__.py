@@ -1,5 +1,5 @@
 """Command line. Everything that widens access is done here, by someone with a shell, never in the browser."""
-import argparse, ipaddress, json, os, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
+import argparse, ipaddress, json, os, secrets, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
 from . import __version__, backup, helper, i18n
 from .actions import Actions
 from .auth import Auth
@@ -54,6 +54,7 @@ def main():
     x = s.add_parser("serve", help="run the web server and collector"); x.add_argument("--port", type=int)
     x = s.add_parser("demo", help="made-up data in a separate folder"); x.add_argument("--port", type=int, default=8786); x.add_argument("--keep", help="folder to keep the demo database in")
     s.add_parser("term", help="run the process that owns the terminals"); x = s.add_parser("terminal", help="a shell in the browser for the Owner, off by default"); x.add_argument("state", choices=["enable", "disable"])
+    s.add_parser("portal-run", help="run the process that builds and runs members' apps"); x = s.add_parser("portal", help="members' apps through a portal on the internet, off by default"); x.add_argument("state", choices=["enable", "disable", "key"], help="key: print the shared key, for a pipe into the portal's settings"); x.add_argument("--url")
     x = s.add_parser("noospire", help="extra page about NoosPire containers, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("helper", help="run the helper that may use Docker"); s.add_parser("setup-code", help="one-time code for the first Owner"); s.add_parser("backup"); s.add_parser("check", help="read-only look at this machine"); s.add_parser("cost", help="storage used per day")
     x = s.add_parser("verify"); x.add_argument("file"); x = s.add_parser("restore"); x.add_argument("file"); x.add_argument("folder")
@@ -84,6 +85,31 @@ def main():
         f = term.path(cfg); srv = term.serve(f); done = threading.Event()
         for g in (signal.SIGTERM, signal.SIGINT): signal.signal(g, lambda *_: done.set())
         threading.Thread(target=srv.serve_forever, daemon=True).start(); out("term: " + f); done.wait(); srv.terms.close(); os.unlink(f)
+    elif a.cmd == "portal-run":
+        from . import portal
+        os.umask(0o077)
+        if not cfg["portal"]["enabled"] or not cfg.secret("portal_key"): sys.exit("portal is off: nooshome portal enable --url https://...")
+        try: portal.portal_url(cfg["portal"]["url"]); r = portal.Runner(cfg)
+        except helper.Refused as e: sys.exit(i18n.pick(str(e)))
+        srv = portal.serve(cfg, r); done = threading.Event()
+        for g in (signal.SIGTERM, signal.SIGINT): signal.signal(g, lambda *_: done.set())
+        threading.Thread(target=srv.serve_forever, daemon=True).start(); r.start(); out("portal: " + portal.path(cfg)); done.wait(); r.close(); os.unlink(portal.path(cfg))
+    elif a.cmd == "portal":
+        from . import portal
+        if a.state == "key":
+            k = cfg.secret("portal_key") or sys.exit("no key yet: nooshome portal enable --url https://...")
+            sys.stdout.write(k + ("\n" if sys.stdout.isatty() else "")); return
+        unit = lambda *v: subprocess.run(["systemctl", "--user", *v, "nooshome-portal"]).returncode
+        if a.state == "enable":
+            try: portal.portal_url(a.url or cfg["portal"]["url"])
+            except helper.Refused as e: sys.exit("--url: " + i18n.pick(str(e)))
+            if not cfg.secret("portal_key"): cfg.set_secret("portal_key", secrets.token_urlsafe(48))
+            cfg.update({"portal": {"enabled": True, "url": (a.url or cfg["portal"]["url"]).rstrip("/")}}); r = unit("enable") or unit("restart")
+        else:
+            cfg.update({"portal": {"enabled": False}}); r = unit("disable", "--now")
+            try: portal.Runner(cfg).stop_all()
+            except (helper.Refused, portal.Later) as e: out(str(e)); r = r or 1
+        out(("on" if a.state == "enable" else "off") + "\nKhởi động lại NoosHome để áp dụng. / Restart NoosHome to apply."); sys.exit(r)
     elif a.cmd == "noospire": cfg.update({"noospire": a.state == "enable"}); out("Khởi động lại NoosHome để áp dụng. / Restart NoosHome to apply.")
     elif a.cmd == "terminal":
         on = a.state == "enable"; cfg.update({"terminal": {"enabled": on}}); r = subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "nooshome-term"]).returncode

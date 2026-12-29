@@ -1,0 +1,15 @@
+// https://portal.noosforge.workers.dev. account_id pins the Noosforge account; keep it.
+// Secrets: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, LINK_KEY.
+{
+  "name": "portal",
+  "account_id": "fdc4dae48f530782166a7ae85b12a803",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "public", "run_worker_first": ["/api/*", "/go", "/link"] },
+  "observability": { "enabled": true },
+  "vars": { "PORTAL_URL": "https://portal.noosforge.workers.dev", "APPS_URL": "https://apps.noosforge.workers.dev", "GITHUB_ORG": "Noosforge-Laboratory" },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }]
+}
