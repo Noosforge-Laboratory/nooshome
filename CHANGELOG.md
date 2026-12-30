@@ -12,6 +12,7 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Weekly maintenance times on the Incidents page: incidents are recorded but no message is sent.
 - Alerts can also go to ntfy and Discord, and a button in Settings sends a test message.
 - Wake-on-LAN: wake a machine from the Devices page. Operators need the new `wake` right.
+- Disk health (SMART): temperature, wear and unreadable parts of every disk, with an alert. Needs one small root job, `sudo bash deploy/measure-disks.sh`.
 
 ### Changed
 - An incident that begins during a silence and is still there afterwards is now reported when the silence ends. Before, nobody was told.

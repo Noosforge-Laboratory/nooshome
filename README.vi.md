@@ -49,7 +49,7 @@
 
 | Phần | Làm được gì |
 |---|---|
-| **Máy chủ** | CPU, RAM, ổ đĩa, nhiệt độ, chương trình và dịch vụ systemd, có lịch sử |
+| **Máy chủ** | CPU, RAM, ổ đĩa và sức khoẻ ổ (SMART, cần một việc nhỏ chạy quyền root), nhiệt độ, chương trình và dịch vụ systemd, có lịch sử |
 | **Mọi máy** | Nhiều máy trên một trang, có lịch sử và cảnh báo. Agent nhỏ chỉ gửi số đo, không nhận lệnh |
 | **Lưu lượng** | Dữ liệu đã dùng theo giờ, ngày, tháng, chương trình và container |
 | **Đang làm** | Phiên Claude Code, chương trình trong terminal, kết nối SSH |

@@ -30,6 +30,7 @@ Trước khi chạy `harden.sh`, helper đã là phần duy nhất **gọi** Doc
 | Bật, tắt terminal trong trình duyệt | `./nooshome.sh terminal enable` (hoặc `disable`), rồi `systemctl --user restart nooshome` |
 | Bật, tắt trang NoosPire | `./nooshome.sh noospire enable` (hoặc `disable`) |
 | Đếm mọi app, gồm QUIC và container | `sudo bash deploy/measure-apps.sh` (gỡ: thêm `undo`) |
+| Xem sức khoẻ ổ đĩa (SMART), mỗi giờ một lần | `sudo apt install smartmontools`, rồi `sudo bash deploy/measure-disks.sh` (gỡ: thêm `undo`) |
 | Quên mật khẩu | `./nooshome.sh reset-password TÊN` |
 | Gỡ, giữ dữ liệu | `./deploy/uninstall.sh` |
 

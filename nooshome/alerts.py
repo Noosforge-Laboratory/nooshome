@@ -4,7 +4,7 @@ from .i18n import L
 
 RULES = {   # threshold and time can be changed by the owner
     "cpu_high": (L("CPU cao kéo dài", "CPU high for a while"), 90, 300), "ram_low": (L("RAM khả dụng thấp", "Little RAM available"), 10, 180), "disk_full": (L("Ổ đĩa sắp đầy", "Disk almost full"), 85, 60),
-    "internet_down": (L("Mất Internet", "Internet is down"), 7, 0), "gateway_down": (L("Không tới được router", "Router unreachable"), 7, 0), "dns_down": (L("DNS không phân giải được", "DNS does not resolve"), 7, 0),
+    "disk_health": (L("Ổ đĩa có dấu hiệu hỏng", "A disk shows signs of failing"), 90, 0), "internet_down": (L("Mất Internet", "Internet is down"), 7, 0), "gateway_down": (L("Không tới được router", "Router unreachable"), 7, 0), "dns_down": (L("DNS không phân giải được", "DNS does not resolve"), 7, 0),
     "service_down": (L("Dịch vụ không trả lời", "Service does not answer"), 3, 0), "container_restarts": (L("Container khởi động lại nhiều lần", "Container keeps restarting"), 3, 0), "container_unhealthy": (L("Container không khỏe", "Container is unhealthy"), 1, 60),
     "unit_failed": (L("Dịch vụ systemd bị lỗi", "A systemd unit failed"), 1, 0), "oom": (L("Máy hết RAM, có process bị dừng", "Out of memory, a process was killed"), 1, 0), "device_new": (L("Thiết bị mới trong mạng", "New device on the network"), 1, 0),
     "agent_lost": (L("Mất kết nối agent", "Agent connection lost"), 180, 0), "backup_late": (L("Backup quá hạn", "Backup is overdue"), 1, 0), "cert_soon": (L("Chứng chỉ sắp hết hạn", "Certificate expires soon"), 14, 0),

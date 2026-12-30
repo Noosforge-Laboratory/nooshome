@@ -49,7 +49,7 @@ Real screenshots of the demo mode, which uses made-up data.
 
 | Part | What it does |
 |---|---|
-| **Host** | CPU, memory, disks, temperature, programs and systemd services, with history |
+| **Host** | CPU, memory, disks and their health (SMART, needs one small root job), temperature, programs and systemd services, with history |
 | **Machines** | Several machines on one page, with history and alerts. A small agent sends measurements and takes no commands |
 | **Traffic** | Data used per hour, day, month, program and container |
 | **Working now** | Open Claude Code sessions, programs in terminals, SSH connections |
