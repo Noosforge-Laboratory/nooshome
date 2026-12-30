@@ -53,6 +53,10 @@ CREATE TABLE ssh_hosts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, user TEXT DEF
 ALTER TABLE services ADD COLUMN keyword TEXT DEFAULT '';
 ALTER TABLE services ADD COLUMN shown INTEGER DEFAULT 0;
 """,
+"""
+CREATE TABLE maintenance(id INTEGER PRIMARY KEY, name TEXT, rule TEXT, days TEXT, start INTEGER, minutes INTEGER, actor TEXT, created INTEGER);
+ALTER TABLE incidents ADD COLUMN told INTEGER DEFAULT 1;
+""",
 ]
 DAY = 86400
 RANGES = {"15m": (900, 5), "1h": (3600, 15), "24h": (DAY, 300), "7d": (7 * DAY, 1800), "30d": (30 * DAY, 7200)}

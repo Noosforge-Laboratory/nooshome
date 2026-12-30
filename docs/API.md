@@ -25,6 +25,8 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/power/cancel` | owner | cancel a planned shutdown |
 | POST | `/api/incidents/<iid>/ack` | operator |  |
 | POST | `/api/silences` | operator |  |
+| POST | `/api/maintenance` | owner | name, rule or `*`, days (0 is Monday), start `HH:MM` in Vietnam time, minutes |
+| DELETE | `/api/maintenance/<i>` | owner |  |
 | DELETE | `/api/silences/<i>` | operator |  |
 | POST | `/api/rules/<r>` | owner |  |
 | POST | `/api/services` | owner | name, type, target, and optionally container and keyword (http and https) |

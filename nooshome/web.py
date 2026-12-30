@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import __version__, backup, dnsdiag, host, net, status, story, term, working
 from .actions import Denied
 from .adguard import AdGuardError
+from .alerts import in_window
 from .agents import AgentError
 from .auth import ROLES, AuthError, Locked, hash_password
 from .config import INTERVAL_MIN
@@ -88,7 +89,7 @@ def procs(h, a, u, q, b):
 @route("GET", "/api/events", "viewer")
 def events(h, a, u, q, b): return a.db.q("SELECT * FROM events WHERE id<? AND (?='' OR kind=?) ORDER BY id DESC LIMIT 100", (int(num(q.get("before", 1e15), 0, 1e15)), q.get("kind", ""), q.get("kind", "")))
 @route("GET", "/api/incidents", "viewer")
-def incidents(h, a, u, q, b): return {"open": a.hub.alerts.open(), "closed": a.db.q("SELECT * FROM incidents WHERE state='resolved' AND fired IS NOT NULL ORDER BY ended DESC LIMIT 100"), "silences": a.db.q("SELECT * FROM silences WHERE end>?", (int(time.time()),)), "rules": list(a.hub.alerts.rules.values())}
+def incidents(h, a, u, q, b): return {"open": a.hub.alerts.open(), "closed": a.db.q("SELECT * FROM incidents WHERE state='resolved' AND fired IS NOT NULL ORDER BY ended DESC LIMIT 100"), "silences": a.db.q("SELECT * FROM silences WHERE end>?", (int(time.time()),)), "maintenance": [{**m, "now": in_window(m, int(time.time()))} for m in a.db.q("SELECT * FROM maintenance ORDER BY start,id")], "rules": list(a.hub.alerts.rules.values())}
 @route("GET", "/api/outages", "viewer")
 def outages(h, a, u, q, b): return a.db.q("SELECT * FROM outages ORDER BY start DESC LIMIT 200")
 @route("GET", "/api/story", "viewer")
@@ -120,6 +121,16 @@ def silence(h, a, u, q, b):
     now = int(time.time()); a.db.run("INSERT INTO silences(rule,target,start,end,reason,actor) VALUES(?,?,?,?,?,?)", (r, text(b.get("target") or "*", 80), now, now + m * 60, text(b.get("reason") or "", 200), u["name"])); a.db.audit(u["name"], "silence.add", r, f"{m} min"); return {"ok": True}
 @route("DELETE", "/api/silences/<i>", "operator")
 def unsilence(h, a, u, q, b, i): a.db.run("DELETE FROM silences WHERE id=?", (int(num(i, 0, 1e12)),)); a.db.audit(u["name"], "silence.remove", i); return {"ok": True}
+@route("POST", "/api/maintenance", "owner")
+def maintenance_add(h, a, u, q, b):
+    r = b.get("rule") or "*"; days = "".join(sorted({str(int(num(d, 0, 6, "days"))) for d in b.get("days") or []})); g = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", str(b.get("start")))
+    if r != "*" and r not in a.hub.alerts.rules: raise Bad(L("Quy tắc không tồn tại", "Unknown rule"))
+    if not days: raise Bad(L("Hãy chọn ít nhất một ngày", "Pick at least one day"))
+    if not g: raise Bad(L("Giờ bắt đầu không hợp lệ", "Bad start time"))
+    if a.db.one("SELECT count(*) n FROM maintenance")["n"] >= 20: raise Bad(L("Tối đa 20 lịch bảo trì", "20 maintenance times at most"))
+    m = int(num(b.get("minutes"), 5, 1440, "minutes")); name = text(b.get("name") or "", 60); i = a.db.run("INSERT INTO maintenance(name,rule,days,start,minutes,actor,created) VALUES(?,?,?,?,?,?,?)", (name, r, days, int(g[1]) * 60 + int(g[2]), m, u["name"], int(time.time())))[1]; a.db.audit(u["name"], "maintenance.add", r, f"{name} {days} {g[0]} {m} min"); return {"id": i}
+@route("DELETE", "/api/maintenance/<i>", "owner")
+def maintenance_del(h, a, u, q, b, i): n = a.db.run("DELETE FROM maintenance WHERE id=?", (int(num(i, 0, 1e12)),))[0]; a.db.audit(u["name"], "maintenance.remove", i); return {"ok": bool(n)}
 @route("POST", "/api/rules/<r>", "owner")
 def rule(h, a, u, q, b, r):
     if r not in a.hub.alerts.rules: raise Bad(L("Quy tắc không tồn tại", "Unknown rule"))
