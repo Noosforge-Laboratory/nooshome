@@ -93,6 +93,7 @@ class DemoSource:
     def processes(self): t = time.time(); return {"count": 214, "top": [{"pid": 1000 + i, "name": n, "mem": int(m * 1e6), "shared": 10**6, "cpu": round(c * (1 + .3 * math.sin(t / 9 + i)), 1), "io": int(c * 1e4), "job": j, "start": 5, "container": None, "unit": None} for i, (n, m, c, j) in enumerate([("photos-ml", 890, 9, None), ("media", 640, 12, None), ("python3", 520, 71, "training"), ("postgres", 310, 1.4, None), ("jupyter-lab", 240, .4, "jupyter"), ("dockerd", 130, .7, None)])]}
     def neighbours(self): return [{"ip": i, "mac": m, "dev": "eth0", "fresh": True, "source": "ARP"} for m, i, _ in DEV]
     def sockets(self): return [{"proto": p, "address": "192.168.50.10", "port": 53, "process": "AdGuardHome", "scope": "lan"} for p in ("tcp", "udp")] + [{"proto": "tcp", "address": "127.0.0.1", "port": 8080, "process": "demo", "scope": "loopback"}]
+    def wake(self, mac, cards): self.woken = (mac, cards); return len(cards)
     def addresses(self): return [{"dev": "eth0", "ip": "192.168.50.10", "prefix": 24, "scope": "global"}]
     def card_bytes(self, names): self.c = getattr(self, "c", [0, 0]); r = random.Random(); self.c = [self.c[0] + int(2e6 * r.random()), self.c[1] + int(4e5 * r.random())]; return tuple(self.c)
     def wifi_dns(self, dev): return ["192.168.50.10"]

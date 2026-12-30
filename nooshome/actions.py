@@ -62,6 +62,9 @@ class Actions:
     def pre_device(self, t, verb, a):
         r = self.hub.src.router(); d = next((x for x in self.hub.data("devices") or [] if str(x["id"]) == t), None)
         if not d or not d["mac"]: raise Denied(L("Không thấy thiết bị", "Device not found"))
+        if verb == "wake":
+            if not self.hub.home_cards(): raise Denied(L("Máy này chưa nối mạng trong nhà", "This machine is not on a home network"))
+            return {"resource": "wake", "fp": "", "name": d["name"] or d["mac"], "title": mix(L("Bật máy", "Wake"), d["name"] or d["mac"]), "lines": [f"MAC {d['mac']}", L("Gửi một gói tin Wake-on-LAN trong mạng nhà", "Sends one Wake-on-LAN packet on the home network"), L("Máy đó phải bật Wake-on-LAN trong BIOS và cắm dây mạng. Gói tin không có hồi âm, nên NoosHome chỉ biết máy đã lên khi thấy nó trong mạng", "That machine needs Wake-on-LAN on in its BIOS and usually a cable. The packet gets no answer, so NoosHome only knows it worked when the machine shows up on the network")], "undo": ""}
         if verb == "resume": return {"resource": "router", "fp": "", "name": d["name"] or d["mac"], "title": L("Mở lại Internet cho thiết bị", "Turn Internet back on for the device"), "lines": [], "undo": ""}
         if verb != "pause" or "pause" not in r.capabilities()["write"]: raise Denied(L("Router này chưa hỗ trợ hoặc chưa bật quyền ghi", "This router does not support it, or writing is off"))
         m = int(a.get("minutes", 0)); ips = {i["ip"] for i in d["ips"]}; own = {x["ip"] for x in (self.hub.data("net") or {}).get("addresses", [])}; prot = set(self.hub.cfg["protect"]) | own | {self.hub.cfg["adguard"]["dns_address"], a.get("_client", "")} | set((self.hub.data("router") or {}).get("dhcp_dns", []))
@@ -136,6 +139,10 @@ class Actions:
             if g.rules() != new: raise Refused(L("AdGuard lưu rule khác với yêu cầu", "AdGuard stored different rules"))
         self.hub.do_adguard()
     def do_device(self, p, a):
+        if p["verb"] == "wake":
+            d = self.db.one("SELECT mac FROM devices WHERE id=?", (int(p["target"]),))
+            if not d or not self.hub.src.wake(d["mac"], self.hub.home_cards()): raise Refused(L("Không gửi được gói tin", "The packet could not be sent"))
+            return L("Đã gửi. Máy có thể mất vài phút để khởi động", "Sent. The machine may need a few minutes to start")
         r = self.hub.src.router(); d = self.db.one("SELECT * FROM devices WHERE id=?", (int(p["target"]),))
         if p["verb"] == "pause":
             until = int(time.time()) + int(a["minutes"]) * 60; ref = "nooshome_" + d["mac"].replace(":", ""); self.db.run("INSERT INTO router_pauses(mac,until,actor,ref) VALUES(?,?,?,?)", (d["mac"], until, p["actor"], ref)); r.pause(d["mac"])      # recorded first, so it is always undone
