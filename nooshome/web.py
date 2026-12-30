@@ -2,7 +2,7 @@
 terminal process (term.py); this file only decides who may reach it."""
 import base64, binascii, getpass, gzip, ipaddress, json, mimetypes, os, queue, re, socket, ssl, sys, threading, time, traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, backup, dnsdiag, host, net, story, term, working
+from . import __version__, backup, dnsdiag, host, net, status, story, term, working
 from .actions import Denied
 from .adguard import AdGuardError
 from .agents import AgentError
@@ -128,12 +128,24 @@ def rule(h, a, u, q, b, r):
 def service_fields(b):
     kind = b.get("type"); target = text(b.get("target"), 300, "target")
     if not net.valid_target(kind, target): raise Bad(L("Địa chỉ kiểm tra không hợp lệ", "Bad check address"))
-    return text(b.get("name"), 60, "name") or "?", kind, target, text(b.get("host") or "", 60), text(b.get("container") or "", 80), json.dumps([text(x, 60) for x in b.get("depends") or []][:10])
+    return text(b.get("name"), 60, "name") or "?", kind, target, text(b.get("host") or "", 60), text(b.get("container") or "", 80), json.dumps([text(x, 60) for x in b.get("depends") or []][:10]), keyword(kind, b)
+def keyword(kind, b):
+    k = text(b.get("keyword") or "", 100, "keyword")
+    if k and kind not in ("http", "https"): raise Bad(L("Chỉ tìm được từ khoá trong trang http hoặc https", "A keyword only works for an http or https page"))
+    return k
 @route("POST", "/api/services", "owner")
 def service_add(h, a, u, q, b):
     f = service_fields(b)
     if a.db.one("SELECT count(*) n FROM services")["n"] >= 60: raise Bad(L("Tối đa 60 dịch vụ", "60 services at most"))
-    i = a.db.run("INSERT INTO services(name,type,target,host,container,depends,created) VALUES(?,?,?,?,?,?,?)", (*f, int(time.time())))[1]; a.db.audit(u["name"], "service.add", f[0], f[2]); h.later(a.hub.do_services); return {"id": i}
+    i = a.db.run("INSERT INTO services(name,type,target,host,container,depends,keyword,created) VALUES(?,?,?,?,?,?,?,?)", (*f, int(time.time())))[1]; a.db.audit(u["name"], "service.add", f[0], f[2]); h.later(a.hub.do_services); return {"id": i}
+@route("PATCH", "/api/services/<i>", "owner")
+def service_edit(h, a, u, q, b, i):
+    s = a.db.one("SELECT * FROM services WHERE id=?", (int(num(i, 0, 1e12)),)); up = {}
+    if not s: raise Bad(L("Không thấy dịch vụ này", "Unknown service"), 404)
+    if "keyword" in b: up["keyword"] = keyword(s["type"], b)
+    if "shown" in b: up["shown"] = int(bool(b["shown"]))
+    if not up: raise Bad(L("Không có gì để đổi", "Nothing to change"))
+    a.db.run(f"UPDATE services SET {','.join(k + '=?' for k in up)} WHERE id=?", (*up.values(), s["id"])); a.db.audit(u["name"], "service.edit", s["name"], json.dumps(up, ensure_ascii=False)); a.hub.do_services(); return {"ok": True}
 @route("DELETE", "/api/services/<i>", "owner")
 def service_del(h, a, u, q, b, i):
     s = a.db.one("SELECT * FROM services WHERE id=?", (int(num(i, 0, 1e12)),))
@@ -330,7 +342,7 @@ def portal_do(h, a, u, q, b, name, verb):
     except Refused as e: note("refused: " + str(e).split("\x1f")[-1]); raise Bad(str(e), 409)
     note("ok"); return {"ok": True}
 # ---- settings, backups, machines, automation
-def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token")}}
+def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents", "status")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token")}}
 @route("GET", "/api/settings", "owner")
 def settings(h, a, u, q, b): return {**shown(a), "automations": a.db.q("SELECT id,name,container,failures,mode,cooldown,state FROM automations")}
 @route("POST", "/api/settings", "owner")
@@ -344,6 +356,7 @@ def settings_set(h, a, u, q, b):
     if "router" in b: x = b["router"]; p["router"] = {"type": "openwrt" if x.get("type") == "openwrt" else "manual", "url": url(text(x.get("url", ""), 200)), "user": text(x.get("user", ""), 80), "allow_write": bool(x.get("allow_write")), "dhcp_dns": [str(ipaddress.ip_address(i)) for i in x.get("dhcp_dns", [])][:4]}
     if "backup" in b: p["backup"] = {"enabled": bool(b["backup"].get("enabled")), "hour": int(num(b["backup"].get("hour", 3), 0, 23)), "keep": int(num(b["backup"].get("keep", 7), 1, 90))}
     if "power" in b: p["power"] = {"schedule_enabled": bool(b["power"].get("schedule_enabled"))}
+    if "status" in b: p["status"] = {"enabled": bool(b["status"].get("enabled")), "title": text(b["status"].get("title") or "", 60)}
     if "protect" in b: p["protect"] = [text(x, 60).lower() for x in b["protect"]][:50]
     if "notify" in b: n = b["notify"]; p["notify"] = {"telegram": {"enabled": bool(n["telegram"]["enabled"]), "chat": text(str(n["telegram"].get("chat", "")), 60)}, "webhook": {"enabled": bool(n["webhook"]["enabled"]), "url": url(text(n["webhook"].get("url", ""), 300))}}
     for k in ("adguard_password", "router_password", "telegram_token"):
@@ -399,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.allowed_host(): self.close_connection = True; return self.body(403, {"error": L("Tên máy trong địa chỉ chưa được cho phép", "This host name is not allowed")})
             if n < 0 or n > 65536 or self.headers.get("Transfer-Encoding"): self.close_connection = True; return self.body(413, {"error": "size"})
             raw = self.rfile.read(n) if n else b""
+            if u.path == "/status" and self.command in ("GET", "HEAD") and a.cfg["status"]["enabled"]:
+                lang = urllib.parse.parse_qs(u.query).get("lang", [""])[-1] or self.headers.get("Accept-Language", "vi")[:2].lower(); return self.body(200, status.page(a.hub, "vi" if lang == "vi" else "en"), "text/html; charset=utf-8")
             if not u.path.startswith("/api/"): return self.static(u.path) if self.command in ("GET", "HEAD") else self.body(405, {"error": "method"})
             user = a.auth.session(self.token()); write = self.command not in ("GET", "HEAD")
             if write:

@@ -20,6 +20,7 @@ DEFAULTS = {
     "backup_watch": [],                            # {"name","path","max_age_h","min_bytes"}
     "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}},
     "power": {"schedule_enabled": False},
+    "status": {"enabled": False, "title": ""},     # /status: a read-only page that needs no sign-in and shows chosen services only
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
     "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine
     "noospire": False,                             # extra page for people who run NoosPire on this machine
