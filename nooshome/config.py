@@ -18,7 +18,7 @@ DEFAULTS = {
     "protect": [],                                 # MAC/IP that must never be paused
     "backup": {"enabled": True, "hour": 3, "dir": "", "keep": 7},
     "backup_watch": [],                            # {"name","path","max_age_h","min_bytes"}
-    "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}},
+    "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}, "ntfy": {"enabled": False, "url": ""}, "discord": {"enabled": False}},
     "power": {"schedule_enabled": False},
     "status": {"enabled": False, "title": ""},     # /status: a read-only page that needs no sign-in and shows chosen services only
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line

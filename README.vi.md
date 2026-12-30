@@ -57,7 +57,7 @@
 | **Mạng** | Thiết bị, cổng đang mở, mọi trang web máy đang chạy, kiểm tra router và DNS |
 | **Uptime** | Kiểm tra trang web (cả chữ phải có trong trang), cổng và DNS, có % trả lời trong 24 giờ, 7 và 30 ngày. Có trang trạng thái chỉ xem, mặc định tắt |
 | **AdGuard Home** | Số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo" |
-| **Cảnh báo** | Telegram hoặc webhook, báo một tin khi hồi phục. Có lịch bảo trì hằng tuần để tắt tin |
+| **Cảnh báo** | Telegram, ntfy, Discord hoặc webhook, báo một tin khi hồi phục. Có lịch bảo trì hằng tuần để tắt tin |
 | **Terminal** | Shell trong trình duyệt, hoặc SSH sang máy đã lưu. Chỉ cho Owner, mặc định tắt |
 | **Portal** | Thành viên tổ chức GitHub của bạn xin đưa dự án lên chạy. Bạn duyệt một lần, app chạy tại đây trong container bị khóa. Mặc định tắt |
 
