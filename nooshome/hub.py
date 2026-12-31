@@ -19,7 +19,7 @@ class RealSource:
     flows = staticmethod(connections); meter = staticmethod(meter); card_bytes = staticmethod(host.card_bytes); wifi_dns = staticmethod(host.wifi_dns); firewall = staticmethod(firewall)
     def ports(self, cts, cards): return self.scan.sample(cts, cards)
     def links(self, rows, lan, vpn): return self.pages.sample(rows, lan, vpn)
-    updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy)
+    updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy); smart = staticmethod(host.smart)
     ping = staticmethod(net.ping); check = staticmethod(net.check); wake = staticmethod(net.wake); ask = staticmethod(net.dns_query)
     def host_sample(self): return self.sampler.sample()
     def live_sample(self): return self.quick.sample()
@@ -80,7 +80,7 @@ class Hub:
         last = self.db.one("SELECT max(t) t FROM raw"); now = int(time.time())
         if last and last["t"] and now - last["t"] > 90: self.db.event("info", "gap", L("Không có số đo trong lúc NoosHome tắt", "No measurements while NoosHome was off"), L(f"{(now - last['t']) // 60} phút", f"{(now - last['t']) // 60} min"), source="nooshome", t=now)
         self.put("facts", self.src.facts(), step=86400); i = self.cfg["intervals"]; self.traffic.restore(self.data("facts")["boot"], now)
-        self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5)
+        self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5); self.loop("smart", 300, self.do_smart, 3)
         if not self.src.demo: self.loop("live", 1, self.do_live, 1.2)
         self.loop("net", i["network"], self.do_net, 1); self.loop("services", i["services"], self.do_services, 3); self.loop("devices", i["devices"], self.do_devices, 2); self.loop("adguard", 60, self.do_adguard, 2); self.loop("router", 60, self.do_router, 2.5)
         if not self.src.demo: self.loop("tokens", 60, self.do_tokens, 8)
@@ -153,6 +153,12 @@ class Hub:
             for rule in ("container_restarts", "container_unhealthy"): self.alerts.observe(rule, n, False)
         self.prev_ct = seen; self.db.add(t, vals, step); self.put("docker", {"version": hello["docker"].get("version"), "policy": hello["policy"], "containers": cts}, step=step)
     def do_storage(self): self.put("storage", self.helper.call("storage", timeout=70), step=3600)
+    def do_smart(self):
+        l = self.src.smart(); self.put("smart", l, step=300)
+        for d in l or []:
+            why = [x for x, on in ((L("tự báo là sắp hỏng", "reports that it is failing"), not d["passed"] or d["warning"]), (L(f"{d['bad']} lỗi đọc dữ liệu", f"{d['bad']} unreadable parts"), d["bad"]), (L(f"đã mòn {d['wear']} %", f"{d['wear']} % worn"), (d["wear"] or 0) >= self.alerts.rules["disk_health"]["threshold"])) if on]
+            self.alerts.observe("disk_health", d["name"], bool(why), why[0] if why else "", {"series": "disk", "disk": d["name"]})
+        self.db.add(int(time.time()), {f"smart.{d['name'].rsplit('/', 1)[-1]}.temp": d["temp"] for d in l or []}, 300)
     def do_tokens(self): self.tokens.ask_plans(); self.tokens.collect(self.stop.is_set)
     def do_noospire(self): self.put("noospire", self.helper.call("noospire", timeout=30), step=60)
     # ---- network
