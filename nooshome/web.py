@@ -252,7 +252,7 @@ def user_edit(h, a, u, q, b, i):
     if "grants" in b:
         a.db.run("DELETE FROM grants WHERE user_id=?", (i,))
         for r in b["grants"][:200]:
-            if not re.fullmatch(r"(container|unit):[\w.@:-]{1,100}|adguard|router", str(r)): raise Bad(L("Quyền không hợp lệ", "Bad right"))
+            if not re.fullmatch(r"(container|unit):[\w.@:-]{1,100}|adguard|router|wake", str(r)): raise Bad(L("Quyền không hợp lệ", "Bad right"))
             a.db.run("INSERT OR IGNORE INTO grants VALUES(?,?)", (i, r))
     if b.get("revoke") or b.get("disabled"): a.db.run("DELETE FROM sessions WHERE user_id=?", (i,))
     a.db.audit(u["name"], "user.edit", x["name"], json.dumps({k: b[k] for k in ("role", "disabled", "grants", "revoke") if k in b})); return {"ok": True}

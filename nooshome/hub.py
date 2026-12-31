@@ -20,7 +20,7 @@ class RealSource:
     def ports(self, cts, cards): return self.scan.sample(cts, cards)
     def links(self, rows, lan, vpn): return self.pages.sample(rows, lan, vpn)
     updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy)
-    ping = staticmethod(net.ping); check = staticmethod(net.check); ask = staticmethod(net.dns_query)
+    ping = staticmethod(net.ping); check = staticmethod(net.check); wake = staticmethod(net.wake); ask = staticmethod(net.dns_query)
     def host_sample(self): return self.sampler.sample()
     def live_sample(self): return self.quick.sample()
     def processes(self): return self.procs.sample()
@@ -260,6 +260,9 @@ class Hub:
         for d in self.db.q("SELECT * FROM devices ORDER BY last DESC LIMIT 500"):
             m = d["mac"] or ""; out.append({**d, "ips": ips[d["id"]][:6], "random": bool(m) and m[1] in "26ae", "online": now - (d["last"] or 0) < 300, "gateway": any(i["ip"] == gw for i in ips[d["id"]]), "paused_until": pauses[m]["until"] if m in pauses else None})
         self.put("devices", out, step=self.cfg["intervals"]["devices"])
+    def home_cards(self):
+        """Own IPv4 addresses on real network cards: not Docker, not a VPN."""
+        cards = {n for n, i in (self.data("host") or {}).get("net", {}).items() if i["physical"]}; return [(a["ip"], a["prefix"]) for a in self.src.addresses() if a["dev"] in cards and ":" not in a["ip"]]
     def do_adguard(self):
         a = self.src.adguard()
         if not a: return self.put("adguard", None, step=60)

@@ -1,6 +1,6 @@
 # API
 
-JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cookie. Every request that changes something needs a matching `Origin`, `Content-Type: application/json` and the `X-CSRF` header from `/api/me`. Errors are `{"error": "vi\u001fen"}`: Vietnamese and English in one string. Roles: viewer < operator < owner; an operator also needs a grant for each container, unit, `adguard` or `router`.
+JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cookie. Every request that changes something needs a matching `Origin`, `Content-Type: application/json` and the `X-CSRF` header from `/api/me`. Errors are `{"error": "vi\u001fen"}`: Vietnamese and English in one string. Roles: viewer < operator < owner; an operator also needs a grant for each container, unit, `adguard`, `router` or `wake`.
 
 | Method | Path | Role | What it does |
 |---|---|---|---|

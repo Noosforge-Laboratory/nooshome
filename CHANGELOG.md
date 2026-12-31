@@ -12,6 +12,7 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Status page at `/status`: read only, no sign-in, with the names and states of the services the Owner picks. Off by default.
 - Weekly maintenance times on the Incidents page: incidents are recorded but no message is sent.
 - Alerts can also go to ntfy and Discord, and a button in Settings sends a test message.
+- Wake-on-LAN: wake a machine from the Devices page. Operators need the new `wake` right.
 
 ### Changed
 - An incident that begins during a silence and is still there afterwards is now reported when the silence ends. Before, nobody was told.

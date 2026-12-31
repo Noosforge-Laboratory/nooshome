@@ -83,6 +83,16 @@ def check(kind, target, keyword=""):
     if kind == "dns":
         server, _, name = target.partition("/"); h, _, p = server.rpartition(":") if server.count(":") == 1 else (server, "", ""); r = dns_query(h or server, name or "example.com", int(p or 53)); return {"ok": r["ok"], "ms": r["ms"], "error": r.get("error")}
     return {"ok": False, "ms": None, "error": "kind"}
+def wake(mac, cards, port=9):
+    """Wake-on-LAN: the machine's MAC sixteen times, sent as a broadcast on each home network. `cards` is [(own address, prefix length)]."""
+    m = bytes.fromhex(mac.replace(":", "")); sent = 0
+    if len(m) != 6: raise ValueError("mac")
+    for ip, prefix in cards:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); s.bind((ip, 0)); s.sendto(b"\xff" * 6 + m * 16, (str(ipaddress.ip_network(f"{ip}/{prefix}", False).broadcast_address), port)); sent += 1
+        except OSError: pass
+    return sent
 def valid_target(kind, target):
     try:
         if kind in ("http", "https"): u = urllib.parse.urlsplit(target); return u.scheme in ("http", "https") and bool(u.hostname) and not u.username and u.port != 0
