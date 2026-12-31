@@ -7,7 +7,7 @@ export function showTip(x, y, html) { const e = tip(); e.innerHTML = html; e.hid
 export function hideTip() { tip().hidden = true; }
 function ticks(max, unit) {
   if (unit === "%" && max >= 50) return [0, 25, 50, 75, 100].filter(x => x <= max);
-  const k = unit === "B" || unit === "B/s" ? 1000 ** Math.floor(Math.log(Math.max(max, 1)) / Math.log(1000)) : 1, m = max / k, p = 10 ** Math.floor(Math.log10(m || 1)), s = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => m / x <= 4) || p; const o = []; for (let v = 0; v <= m + 1e-9; v += s) o.push(v * k); return o;
+  const k = unit === "B" || unit === "B/s" || unit === "tok" ? 1000 ** Math.floor(Math.log(Math.max(max, 1)) / Math.log(1000)) : 1, m = max / k, p = 10 ** Math.floor(Math.log10(m || 1)), s = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => m / x <= 4) || p; const o = []; for (let v = 0; v <= m + 1e-9; v += s) o.push(v * k); return o;
 }
 // series: [{name,label,color,unit,rows:[[t,avg,min,max,n,want]]}]; gaps are drawn as hatching, never joined
 export function lineChart(el, {series, start, end, unit, max, onpick, picked, events = [], h = 190}) {
@@ -77,17 +77,17 @@ export function stream(el, rows, names) { // [t, down, up] around a middle line
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img"><path d="${path(1, 1)}" fill="${color(0, false)}"/><path d="${path(2, -1)}" fill="${color(1, false)}"/><text x="4" y="14">${esc(names[0])}</text><text x="4" y="${H - 4}">${esc(names[1])}</text><text x="${W - 4}" y="14" text-anchor="end">${clock(rows.at(-1)[0], 86400)}</text></svg>`; const s = el.firstChild; s.onpointermove = e => { const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(rows.length - 1, Math.round((e.clientX - r.left) / r.width * (rows.length - 1)))); showTip(e.clientX, e.clientY, `<b>${clock(rows[i][0], 86400)}</b><div>${esc(names[0])} <b>${fmt(rows[i][1], "B")}</b></div><div>${esc(names[1])} <b>${fmt(rows[i][2], "B")}</b></div>`); }; s.onpointerleave = hideTip;
 }
 // rows: [t, down, up, hours]; null means nothing was measured. Down and up are stacked with a gap.
-export function bars(el, rows, {names, label, h = 230, colors = ["var(--c1)", "var(--c2)"]}) {
+export function bars(el, rows, {names, label, unit = "B", h = 230, colors = ["var(--c1)", "var(--c2)"]}) {
   const W = Math.max(280, el.clientWidth), L = 64, R = 6, T = 14, B = 26, n = rows.length, top = Math.max(...rows.map(r => (r[1] || 0) + (r[2] || 0))) * 1.06 || 1, Y = v => T + (1 - v / top) * (h - T - B), sw = (W - L - R) / n, bw = Math.max(3, Math.min(46, sw - Math.max(2, sw * .22))), id = "b" + Math.random().toString(36).slice(2, 8); el.classList.add("chart");
   if (!rows.some(r => r[1] != null)) { el.innerHTML = `<div class="empty">${t("Chưa có số đo trong khoảng này", "No measurements in this range yet")}</div>`; return; }
   const cap = (x, y, w, z) => { const r = Math.min(4, w / 2, z); return `M${x} ${y + z}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + z}Z`; }, every = Math.ceil(n / (W < 460 ? 4 : 8));
-  let g = ticks(top, "B").map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${L - 8}" y="${Y(v) + 3.5}" text-anchor="end">${fmt(v, "B")}</text>`).join("");
+  let g = ticks(top, unit).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${L - 8}" y="${Y(v) + 3.5}" text-anchor="end">${fmt(v, unit)}</text>`).join("");
   rows.forEach((r, i) => { const x = L + i * sw + (sw - bw) / 2; if ((n - 1 - i) % every === 0) g += `<text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle">${esc(label(r[0], true))}</text>`;
     if (r[1] == null) { g += `<rect x="${x}" y="${h - B - 12}" width="${bw}" height="12" fill="url(#${id})"/>`; return; } const a = (h - T - B) * r[1] / top, b = (h - T - B) * r[2] / top, y0 = h - B, up = b > .8;
     g += up ? `<rect x="${x}" y="${y0 - a}" width="${bw}" height="${a}" fill="${colors[0]}"/><path d="${cap(x, y0 - a - b, bw, Math.max(.8, b - (b > 4 ? 2 : 0)))}" fill="${colors[1]}"/>` : `<path d="${cap(x, y0 - a, bw, a)}" fill="${colors[0]}"/>`; });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img" aria-label="${esc(names.join(", "))}"><defs><pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="7" class="hatch"/></pattern></defs>${g}<rect class="hoverbar" y="${T}" height="${h - T - B}" width="${sw}" visibility="hidden"/></svg><div class="legend">${names.map((x, i) => `<span><i style="background:${colors[i]}"></i>${esc(x)}</span>`).join("")}</div>`;
   const svg = el.firstChild, over = svg.querySelector(".hoverbar"); svg.onpointermove = e => { const q = svg.getBoundingClientRect(), i = Math.floor(((e.clientX - q.left) * W / q.width - L) / sw), r = rows[i]; if (!r) return svg.onpointerleave(); over.setAttribute("x", L + i * sw); over.setAttribute("visibility", "visible");
-    showTip(e.clientX, e.clientY, `<b>${esc(label(r[0]))}</b>` + (r[1] == null ? `<div>${t("không có số đo", "no data")}</div>` : names.map((x, k) => `<div><i style="background:${colors[k]}"></i>${esc(x)} <b>${fmt(r[k + 1], "B")}</b></div>`).join(""))); }; svg.onpointerleave = () => { hideTip(); over.setAttribute("visibility", "hidden"); };
+    showTip(e.clientX, e.clientY, `<b>${esc(label(r[0]))}</b>` + (r[1] == null ? `<div>${t("không có số đo", "no data")}</div>` : names.map((x, k) => `<div><i style="background:${colors[k]}"></i>${esc(x)} <b>${fmt(r[k + 1], unit)}</b></div>`).join(""))); }; svg.onpointerleave = () => { hideTip(); over.setAttribute("visibility", "hidden"); };
 }
 // 7 days by 24 hours, one hue from faint to full
 export function heat(el, {start, cells}, dayName, nowT) {
