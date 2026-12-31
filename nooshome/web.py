@@ -243,7 +243,7 @@ def working_(h, a, u, q, b):
 @route("GET", "/api/bots", "operator")
 def bots_(h, a, u, q, b):
     if q.get("span", "30d") not in tokens.SPANS: raise Bad(L("Khoảng thời gian không hợp lệ", "Bad range"))
-    return {"bots": [{"unit": x["unit"], "name": x["name"], "counts": bool(x.get("tokens"))} for x in a.cfg["bots"]], "today": a.hub.tokens.today(), **a.hub.tokens.report(q.get("span", "30d"))}
+    return {"bots": [{"unit": x["unit"], "name": x["name"], "counts": bool(x.get("tokens"))} for x in a.cfg["bots"]], "today": a.hub.tokens.today(), "plans": list(a.hub.tokens.left.values()), **a.hub.tokens.report(q.get("span", "30d"))}
 UNLOCK = 2 * 3600                                          # seconds without a key press before the password is asked again
 def term_gate(h, a, u, unlocked=True):
     """Every terminal request passes here: switched on, not from the Internet, and the password given again in this session."""

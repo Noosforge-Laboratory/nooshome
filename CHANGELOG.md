@@ -5,7 +5,7 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 ## [Unreleased]
 
 ### Added
-- Bots & AI page: the bots running on this machine, Claude tokens per day, bot, model and folder, and which services and container groups are working right now. Conversations are never stored.
+- Bots & AI page: the bots running on this machine, Claude tokens per day, bot, model and folder, and which services and container groups are working right now. Conversations are never stored. It can also show how much of a prepaid token plan is left.
 - Portal: members of the GitHub organisation sign in, open the team's systems and ask to run a project. The Owner approves each app once on the new Portal page. See [docs/PORTAL.md](docs/PORTAL.md).
 - App runner: a separate service that builds and runs approved apps in containers without network. It calls out to the portal, so no port is opened.
 

@@ -39,7 +39,7 @@ class Hub:
         self.notifier = Notifier(cfg, db); self.alerts = Alerts(db, self._notify); self.state, self.lock, self.subs, self.stop = {}, threading.RLock(), set(), threading.Event()
         self.fail = collections.Counter(); self.prev_ct, self.restarts, self.jobs, self.down, self.failed_units = {}, {}, {}, {}, set(); self.oom = None; self.router_api = None; self.threads = []; self.proc_lock = threading.Lock(); self.auto_fail = collections.Counter()
         for r in db.q("SELECT * FROM outages WHERE end IS NULL"): self.down[r["subject"]] = r["id"]
-        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"])
+        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"], plans=cfg["token_plans"])
     # ---- publishing
     def _notify(self, kind, inc):
         if not self.src.demo: self.notifier.push(kind, inc)
@@ -153,7 +153,7 @@ class Hub:
             for rule in ("container_restarts", "container_unhealthy"): self.alerts.observe(rule, n, False)
         self.prev_ct = seen; self.db.add(t, vals, step); self.put("docker", {"version": hello["docker"].get("version"), "policy": hello["policy"], "containers": cts}, step=step)
     def do_storage(self): self.put("storage", self.helper.call("storage", timeout=70), step=3600)
-    def do_tokens(self): self.tokens.collect(self.stop.is_set)
+    def do_tokens(self): self.tokens.ask_plans(); self.tokens.collect(self.stop.is_set)
     def do_noospire(self): self.put("noospire", self.helper.call("noospire", timeout=30), step=60)
     # ---- network
     def outage(self, subject, down, reason=""):
