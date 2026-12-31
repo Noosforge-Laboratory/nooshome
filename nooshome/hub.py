@@ -9,6 +9,7 @@ from .i18n import L
 from .notify import Notifier
 from .ports import Ports, firewall
 from .links import Links
+from .tokens import Tokens
 from .traffic import Traffic, connections, meter
 
 class RealSource:
@@ -38,7 +39,7 @@ class Hub:
         self.notifier = Notifier(cfg, db); self.alerts = Alerts(db, self._notify); self.state, self.lock, self.subs, self.stop = {}, threading.RLock(), set(), threading.Event()
         self.fail = collections.Counter(); self.prev_ct, self.restarts, self.jobs, self.down, self.failed_units = {}, {}, {}, {}, set(); self.oom = None; self.router_api = None; self.threads = []; self.proc_lock = threading.Lock(); self.auto_fail = collections.Counter()
         for r in db.q("SELECT * FROM outages WHERE end IS NULL"): self.down[r["subject"]] = r["id"]
-        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0
+        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"])
     # ---- publishing
     def _notify(self, kind, inc):
         if not self.src.demo: self.notifier.push(kind, inc)
@@ -82,6 +83,7 @@ class Hub:
         self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5)
         if not self.src.demo: self.loop("live", 1, self.do_live, 1.2)
         self.loop("net", i["network"], self.do_net, 1); self.loop("services", i["services"], self.do_services, 3); self.loop("devices", i["devices"], self.do_devices, 2); self.loop("adguard", 60, self.do_adguard, 2); self.loop("router", 60, self.do_router, 2.5)
+        if not self.src.demo: self.loop("tokens", 60, self.do_tokens, 8)
         if self.cfg["noospire"]: self.loop("noospire", 60, self.do_noospire, 4)
         self.loop("agents", 30, self.do_agents, 5); self.loop("upkeep", 60, self.upkeep, 30); self.loop("timers", 2, self.do_due, 6); self.loop("traffic", 2, self.do_traffic, 3); self.loop("speed", 2, self.do_speed, 1); self.loop("ports", 30, self.do_ports, 4); self.loop("links", 60, self.do_links, 7); self.loop("adblock", 300, self.do_adblock, 5)
     def close(self):
@@ -121,7 +123,10 @@ class Hub:
             if k not in now: self.db.event("info", "job", L(f"Tác vụ {x['name']} không còn chạy", f"Job {x['name']} is no longer running"), f"PID {x['pid']}", source="host"); self.alerts.once("job_gone", f"{x['name']}:{x['pid']}", self.alerts.rules["job_gone"]["name"], x["name"])
         self.jobs = now
     def do_units(self):
-        u = self.src.units(); self.put("units", {"units": u, "timers": self.src.timers(), "updates": self.src.updates(), "lid": self.src.lid()}, step=30)
+        u = self.src.units(); now = time.monotonic(); seen = {}
+        for x in u:
+            k = (x["scope"], x["id"]); old, ns = self.unit_cpu.get(k), x.pop("cpu_ns", None); r = host.rate(old[1], ns, now - old[0]) if old else None; x["cpu"] = x.get("cpu") if r is None else round(r / 1e7, 1); seen[k] = (now, ns)
+        self.unit_cpu = seen; self.put("units", {"units": u, "timers": self.src.timers(), "updates": self.src.updates(), "lid": self.src.lid()}, step=30)
         for x in u: self.alerts.observe("unit_failed", x["id"], x["state"] == "failed", x["result"] or "")
     # ---- docker
     def do_docker(self):
@@ -148,6 +153,7 @@ class Hub:
             for rule in ("container_restarts", "container_unhealthy"): self.alerts.observe(rule, n, False)
         self.prev_ct = seen; self.db.add(t, vals, step); self.put("docker", {"version": hello["docker"].get("version"), "policy": hello["policy"], "containers": cts}, step=step)
     def do_storage(self): self.put("storage", self.helper.call("storage", timeout=70), step=3600)
+    def do_tokens(self): self.tokens.collect(self.stop.is_set)
     def do_noospire(self): self.put("noospire", self.helper.call("noospire", timeout=30), step=60)
     # ---- network
     def outage(self, subject, down, reason=""):

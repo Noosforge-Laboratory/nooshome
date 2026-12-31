@@ -1,0 +1,31 @@
+import json, os, sqlite3, tempfile, time, unittest
+from util import *
+from nooshome import tokens
+def reply(i, out, model="claude-opus-5-6", t=None, cwd="/srv/x", **k): return json.dumps({"type": "assistant", "cwd": cwd, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t or time.time())), "message": {"id": i, "model": model, "content": "TOP SECRET", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 30, "cache_read_input_tokens": 400, "output_tokens": out}}, **k}) + "\n"
+class Counting(unittest.TestCase):
+    def setUp(self): self.t = tempfile.TemporaryDirectory(); self.addCleanup(self.t.cleanup); self.db = Store(self.t.name + "/x.db"); self.addCleanup(self.db.close); self.f = self.t.name + "/p"; os.makedirs(self.f + "/a/sub")
+    def write(self, text, name="a/1.jsonl", mode="a"):
+        with open(f"{self.f}/{name}", mode) as h: h.write(text)
+    def total(self, x): x.collect(); r = x.report("7d")["total"]; return r["n"], r["fresh"], r["cw"], r["cr"], r["out"]
+    def test_each_reply_once(self):
+        x = tokens.Tokens(self.db, folder=self.f); self.write(reply("m1", 5) + reply("m1", 50) + reply("s", 9, "<synthetic>") + '{"type":"user","message":{"usage":1,"x":"assistant"}}\nnot json "usage" "assistant"\n')
+        self.assertEqual(self.total(x), (1, 2, 30, 400, 50)); self.assertEqual(self.total(x), (1, 2, 30, 400, 50))
+        self.write(reply("m1", 50) + reply("m2", 1), "a/sub/copy.jsonl"); self.assertEqual(self.total(x), (2, 4, 60, 800, 51), "a resumed session repeats old replies")
+        line = reply("m3", 7); self.write(line[:40]); self.assertEqual(self.total(x)[0], 2); self.write(line[40:]); self.assertEqual(self.total(x)[0], 3, "a half-written line is read when it is complete")
+        os.remove(self.f + "/a/1.jsonl"); self.assertEqual(self.total(x)[0], 3, "numbers outlive the log"); self.write(reply("m4", 1), mode="w"); self.assertEqual(self.total(x)[0], 4)
+        self.write(reply("old", 1, t=time.time() - 20 * 86400)); self.assertEqual(self.total(x)[0], 4); self.assertEqual(x.report("30d")["total"]["n"], 5)
+        self.assertNotIn("SECRET", "\n".join(self.db.con.iterdump()))
+    def test_bots(self):
+        p = self.t.name + "/bot.db"; c = sqlite3.connect(p); c.execute("CREATE TABLE llm_use(day,requests,usd,tokens_in,tokens_out)"); day = time.strftime("%Y-%m-%d"); c.execute("INSERT INTO llm_use VALUES(?,3,0.5,100,20)", (day,)); c.commit()
+        j = self.t.name + "/u.jsonl"; row = {"t": time.time(), "model": "claude-haiku-5-5", "input": 1, "cache_write": 2, "cache_read": 3, "output": 4}
+        with open(j, "w") as h: h.write((json.dumps(row) + "\n") * 2)
+        x = tokens.Tokens(self.db, [{"name": "A", "unit": "a.service", "tokens": {"type": "sqlite", "path": p}}, {"name": "B", "unit": "b.service", "tokens": {"type": "jsonl", "path": j}}, {"name": "C", "unit": "c.service"}, {"name": "D", "unit": "d.service", "tokens": {"type": "sqlite", "path": self.t.name + "/none.db"}}], self.f)
+        self.assertEqual(self.total(x), (5, 102, 4, 6, 28)); c.execute("UPDATE llm_use SET requests=4,tokens_in=150"); c.commit(); c.close(); self.assertEqual(self.total(x), (6, 152, 4, 6, 28))
+        self.assertEqual(x.errors, {"D": "OperationalError"}); self.assertFalse(os.path.exists(self.t.name + "/none.db")); self.assertEqual(x.today()["A"]["usd"], .5); self.assertEqual({w["who"]: w["n"] for w in x.report("7d")["who"]}, {"A": 4, "B": 2})
+class Page(AppCase):
+    def test_who_may_read(self):
+        self.assertEqual(self.user("view")("GET", "/api/bots")[0], 403); self.assertEqual(Client(self.base)("GET", "/api/bots")[0], 401); c = self.user("oper"); tokens.demo(self.db); s, d = c("GET", "/api/bots?span=7d"); self.assertEqual((s, len(d["days"])), (200, 7)); self.assertGreater(d["total"]["n"], 0); self.assertEqual(c("GET", "/api/bots?span=9y")[0], 400)
+    def test_unit_cpu(self):
+        u = {"id": "a.service", "scope": "user", "state": "active", "result": ""}; self.src.units = lambda: [dict(u, cpu_ns=n)]; n = 0; self.hub.do_units(); self.assertIsNone(self.hub.data("units")["units"][0]["cpu"]); t = self.hub.unit_cpu["user", "a.service"][0]
+        self.hub.unit_cpu["user", "a.service"] = (t - 10, 0); n = 10 ** 9; self.hub.do_units(); x = self.hub.data("units")["units"][0]; self.assertAlmostEqual(x["cpu"], 10, delta=1); self.assertNotIn("cpu_ns", x)
+if __name__ == "__main__": unittest.main()

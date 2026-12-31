@@ -20,6 +20,7 @@
 | Tài khoản, 3 vai trò, nhật ký, che bí mật | xong | thật qua HTTP | |
 | Truy cập Wi-Fi bằng HTTPS | xong, đang bật | thật từ chính máy này | mở từ điện thoại, sau bước sudo |
 | Trang Đang làm: phiên Claude, chương trình trong terminal, SSH | xong | thật | |
+| Trang Bot & AI: bot, token Claude, dịch vụ đang làm việc | xong | thật | |
 | Terminal trong trình duyệt, riêng Owner | xong, mặc định tắt | shell thật, thử trong Chrome | |
 | Backup, phục hồi, phát hiện file hỏng | xong | thật | |
 | Trang Mọi máy: agent gửi thêm ổ đĩa, nhiệt độ, dịch vụ lỗi, container; cảnh báo theo từng máy | xong | Linux: thật trên cùng máy; cảnh báo: mô phỏng | chưa chạy trên máy thứ hai; Windows chưa chạy thật |

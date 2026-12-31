@@ -19,7 +19,9 @@ def app(cfg, demo=False):
     if db.kv("installed") is None: db.set_kv("installed", int(time.time()))
     if demo:
         from .demo import DemoHelper, DemoSource, fill
+        from . import tokens
         if not db.ids: fill(db)
+        tokens.demo(db); cfg.data["bots"] = [{"unit": "family-bot.service", "name": "Demo family bot", "tokens": {"type": "jsonl", "path": ""}}]
         hub = Hub(cfg, db, DemoHelper(), DemoSource())
     else: hub = Hub(cfg, db)
     return web.App(cfg, db, auth, hub, Actions(hub, auth))
