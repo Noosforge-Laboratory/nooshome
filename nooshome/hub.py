@@ -39,7 +39,7 @@ class Hub:
         self.notifier = Notifier(cfg, db); self.alerts = Alerts(db, self._notify); self.state, self.lock, self.subs, self.stop = {}, threading.RLock(), set(), threading.Event()
         self.fail = collections.Counter(); self.prev_ct, self.restarts, self.jobs, self.down, self.failed_units = {}, {}, {}, {}, set(); self.oom = None; self.router_api = None; self.threads = []; self.proc_lock = threading.Lock(); self.auto_fail = collections.Counter()
         for r in db.q("SELECT * FROM outages WHERE end IS NULL"): self.down[r["subject"]] = r["id"]
-        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"], plans=cfg["token_plans"])
+        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"], plans=cfg["token_plans"]); self.uptimes, self.uptime_t = {}, 0
     # ---- publishing
     def _notify(self, kind, inc):
         if not self.src.demo: self.notifier.push(kind, inc)
@@ -222,7 +222,7 @@ class Hub:
         self.put("adblock", out, step=300)
     def do_services(self):
         rows = self.db.q("SELECT * FROM services WHERE enabled=1"); step = self.cfg["intervals"]["services"]; out = []; res = {}; th = self.alerts.rules["service_down"]["threshold"]; days = self.alerts.rules["cert_soon"]["threshold"]
-        def one(s): res[s["id"]] = self.src.check(s["type"], s["target"])
+        def one(s): res[s["id"]] = self.src.check(s["type"], s["target"], s["keyword"]) if s["keyword"] else self.src.check(s["type"], s["target"])
         for i in range(0, len(rows), 8):
             ts = [threading.Thread(target=one, args=(s,), daemon=True) for s in rows[i:i + 8]]
             for x in ts: x.start()
@@ -234,7 +234,10 @@ class Hub:
             self.alerts.observe("service_down", s["name"], n >= th, why, {"service": s["id"]}); self.outage(f"service:{s['id']}", n >= th, why); vals[f"svc.{s['id']}"] = r["ms"] if r["ok"] else None; vals[f"up.svc.{s['id']}"] = int(r["ok"])
             if r.get("cert"): left = (r["cert"] - now) // 86400; self.alerts.observe("cert_soon", s["name"], left < days, L(f"còn {left} ngày", f"{left} days left"), {"service": s["id"]})
             out.append({**s, "depends": json.loads(s["depends"]), "ok": r["ok"], "ms": r["ms"], "error": why or None, "cert": r.get("cert"), "code": r.get("code"), "container_state": c and c["state"], "fails": n})
-        self.db.add(now, vals, step); self.put("services", out, step=step)
+        self.db.add(now, vals, step)
+        if now - self.uptime_t > 300 or {s["id"] for s in rows} - set(self.uptimes): self.uptime_t = now; self.uptimes = {s["id"]: {k: self.db.uptime(f"up.svc.{s['id']}", d * 86400, now) if now - (s["created"] or 0) >= least * 86400 else None for k, d, least in (("day", 1, 0), ("week", 7, 1), ("month", 30, 7))} for s in rows}
+        for o in out: o["uptime"] = self.uptimes[o["id"]]
+        self.put("services", out, step=step)
     # ---- devices
     def do_devices(self):
         now = int(time.time()); base = not self.db.kv("devices_seen"); rt = self.data("router") or {}; seen = [dict(x) for x in self.src.neighbours()]

@@ -56,6 +56,7 @@ Real screenshots of the demo mode, which uses made-up data.
 | **Bots & AI** | Your background bots, Claude tokens per day, bot, model and folder, and which services are working right now. Set up in the [Guide](docs/GUIDE.md) |
 | **Services** | Docker containers and Compose stacks. You see a preview before anything changes, and a failed stack update is rolled back when the old images are available |
 | **Network** | Devices, open ports, every web page this machine serves, router and DNS checks |
+| **Uptime** | Checks web pages (also for a text they must contain), ports and DNS, with uptime over 24 hours, 7 and 30 days. An optional read-only status page. Off by default |
 | **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
 | **Alerts** | Telegram or webhook, with one message when things recover |
 | **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |

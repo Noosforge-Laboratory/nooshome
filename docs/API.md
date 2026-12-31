@@ -4,6 +4,7 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
+| GET | `/status` | anyone | the status page, only when it is on; `?lang=vi` or `en` |
 | GET | `/api/me` | anyone | who is signed in, CSRF token, language, demo flag |
 | GET | `/api/state` | viewer | latest value of every source, each with its time, source and error |
 | GET | `/api/history` | viewer | series: names, range=15m|1h|24h|7d|30d or start,end; gaps are null |
@@ -26,7 +27,8 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/silences` | operator |  |
 | DELETE | `/api/silences/<i>` | operator |  |
 | POST | `/api/rules/<r>` | owner |  |
-| POST | `/api/services` | owner |  |
+| POST | `/api/services` | owner | name, type, target, and optionally container and keyword (http and https) |
+| PATCH | `/api/services/<i>` | owner | keyword, shown (on the status page) |
 | DELETE | `/api/services/<i>` | owner |  |
 | POST | `/api/devices` | operator |  |
 | PATCH | `/api/devices/<i>` | operator |  |

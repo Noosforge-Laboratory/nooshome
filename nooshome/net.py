@@ -53,8 +53,9 @@ def tcp(target, timeout=4):
     try:
         with socket.create_connection((h.strip("[]"), int(p)), timeout): return {"ok": True, "ms": round((time.time() - t) * 1000, 1), "error": None}
     except (OSError, ValueError) as e: return {"ok": False, "ms": None, "error": type(e).__name__}
-def https(url, timeout=6):
-    """Fetch a page that the owner configured. No redirects are followed, the body is not read."""
+PAGE_MAX = 1_000_000
+def https(url, timeout=6, keyword=""):
+    """Fetch a page that the owner configured. No redirects are followed. The body is read only to look for a keyword, 1 MB at most, and is not kept."""
     u = urllib.parse.urlsplit(url); t = time.time(); o = {"ok": False, "ms": None, "code": None, "cert": None, "error": None}; c = None
     try:
         if u.scheme == "https":
@@ -63,7 +64,12 @@ def https(url, timeout=6):
         c.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers={"User-Agent": "nooshome-check"}); r = c.getresponse(); o["code"] = r.status
         if u.scheme == "https" and c.sock:
             e = c.sock.getpeercert().get("notAfter"); o["cert"] = int(ssl.cert_time_to_seconds(e)) if e else None
-        o["ok"] = r.status < 400 or r.status in (401, 403); o["ms"] = round((time.time() - t) * 1000, 1); o["error"] = None if o["ok"] else f"HTTP {r.status}"
+        o["ok"] = r.status < 400 or r.status in (401, 403)
+        if keyword and o["ok"]:
+            page, end = b"", time.time() + timeout
+            while len(page) < PAGE_MAX and time.time() < end and (x := r.read1(65536)): page += x
+            if keyword.encode() not in page: o["ms"] = round((time.time() - t) * 1000, 1); o["error"] = L(f"trang không có chữ “{keyword}”", f"the page does not contain “{keyword}”"); o["ok"] = False; return o
+        o["ms"] = round((time.time() - t) * 1000, 1); o["error"] = None if o["ok"] else f"HTTP {r.status}"
     except ssl.SSLCertVerificationError as e: o["error"] = "certificate: " + (e.verify_message or "invalid")
     except (TimeoutError, socket.timeout): o["error"] = "timeout"
     except socket.gaierror: o["error"] = "dns"
@@ -71,8 +77,8 @@ def https(url, timeout=6):
     finally:
         if c: c.close()
     return o
-def check(kind, target):
-    if kind in ("http", "https"): return https(target)
+def check(kind, target, keyword=""):
+    if kind in ("http", "https"): return https(target, keyword=keyword)
     if kind == "tcp": return tcp(target)
     if kind == "dns":
         server, _, name = target.partition("/"); h, _, p = server.rpartition(":") if server.count(":") == 1 else (server, "", ""); r = dns_query(h or server, name or "example.com", int(p or 53)); return {"ok": r["ok"], "ms": r["ms"], "error": r.get("error")}
