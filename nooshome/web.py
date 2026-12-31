@@ -2,7 +2,7 @@
 terminal process (term.py); this file only decides who may reach it."""
 import base64, binascii, getpass, gzip, ipaddress, json, mimetypes, os, queue, re, socket, ssl, sys, threading, time, traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, backup, dnsdiag, host, net, status, story, term, working
+from . import __version__, backup, dnsdiag, host, net, status, story, term, tokens, working
 from .actions import Denied
 from .adguard import AdGuardError
 from .agents import AgentError
@@ -252,6 +252,10 @@ def working_(h, a, u, q, b):
     try: n = len(a.terms.call("list", timeout=3)) if a.cfg["terminal"]["enabled"] else 0
     except Refused: n = 0
     return {**d, "terms": n}
+@route("GET", "/api/bots", "operator")
+def bots_(h, a, u, q, b):
+    if q.get("span", "30d") not in tokens.SPANS: raise Bad(L("Khoảng thời gian không hợp lệ", "Bad range"))
+    return {"bots": [{"unit": x["unit"], "name": x["name"], "counts": bool(x.get("tokens"))} for x in a.cfg["bots"]], "today": a.hub.tokens.today(), "plans": list(a.hub.tokens.left.values()), **a.hub.tokens.report(q.get("span", "30d"))}
 UNLOCK = 2 * 3600                                          # seconds without a key press before the password is asked again
 def term_gate(h, a, u, unlocked=True):
     """Every terminal request passes here: switched on, not from the Internet, and the password given again in this session."""
