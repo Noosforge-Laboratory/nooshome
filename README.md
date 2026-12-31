@@ -58,7 +58,7 @@ Real screenshots of the demo mode, which uses made-up data.
 | **Network** | Devices, open ports, every web page this machine serves, router and DNS checks |
 | **Uptime** | Checks web pages (also for a text they must contain), ports and DNS, with uptime over 24 hours, 7 and 30 days. An optional read-only status page. Off by default |
 | **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
-| **Alerts** | Telegram or webhook, with one message when things recover. Weekly maintenance times keep it quiet |
+| **Alerts** | Telegram, ntfy, Discord or webhook, with one message when things recover. Weekly maintenance times keep it quiet |
 | **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |
 | **Portal** | Members of your GitHub organisation ask to put a project online. You approve it once, and it runs here in a locked container. Off by default |
 

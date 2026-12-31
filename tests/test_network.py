@@ -81,7 +81,7 @@ class RealAdGuard(unittest.TestCase):
             try:
                 a = AdGuard(f"http://127.0.0.1:{w}")
                 for _ in range(60):
-                    try: a.status(); break
+                    try: a.summary(); break
                     except AdGuardError: time.sleep(.25)
                 s = a.summary(); self.assertTrue(s["protection"]); self.assertEqual(a.rules(), ["||ads.example^"])
                 for proto in ("udp", "tcp"): self.assertTrue(net.blocked(net.dns_query("127.0.0.1", "ads.example", n, proto)))

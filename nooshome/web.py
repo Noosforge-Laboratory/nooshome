@@ -12,6 +12,7 @@ from .config import INTERVAL_MIN
 from .db import RANGES
 from .helper import Client as SocketClient, HelperDown, Refused
 from .i18n import L
+from .notify import discord_url
 from .traffic import SPANS
 
 WEB = os.environ.get("NOOSHOME_WEB") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -357,7 +358,7 @@ def portal_do(h, a, u, q, b, name, verb):
     except Refused as e: note("refused: " + str(e).split("\x1f")[-1]); raise Bad(str(e), 409)
     note("ok"); return {"ok": True}
 # ---- settings, backups, machines, automation
-def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents", "status")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token")}}
+def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents", "status")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token", "ntfy_token", "discord_url")}}
 @route("GET", "/api/settings", "owner")
 def settings(h, a, u, q, b): return {**shown(a), "automations": a.db.q("SELECT id,name,container,failures,mode,cooldown,state FROM automations")}
 @route("POST", "/api/settings", "owner")
@@ -373,10 +374,16 @@ def settings_set(h, a, u, q, b):
     if "power" in b: p["power"] = {"schedule_enabled": bool(b["power"].get("schedule_enabled"))}
     if "status" in b: p["status"] = {"enabled": bool(b["status"].get("enabled")), "title": text(b["status"].get("title") or "", 60)}
     if "protect" in b: p["protect"] = [text(x, 60).lower() for x in b["protect"]][:50]
-    if "notify" in b: n = b["notify"]; p["notify"] = {"telegram": {"enabled": bool(n["telegram"]["enabled"]), "chat": text(str(n["telegram"].get("chat", "")), 60)}, "webhook": {"enabled": bool(n["webhook"]["enabled"]), "url": url(text(n["webhook"].get("url", ""), 300))}}
-    for k in ("adguard_password", "router_password", "telegram_token"):
+    if "notify" in b: n = b["notify"]; p["notify"] = {"telegram": {"enabled": bool(n["telegram"]["enabled"]), "chat": text(str(n["telegram"].get("chat", "")), 60)}, "webhook": {"enabled": bool(n["webhook"]["enabled"]), "url": url(text(n["webhook"].get("url", ""), 300))}, **({"ntfy": {"enabled": bool(n["ntfy"].get("enabled")), "url": url(text(n["ntfy"].get("url") or "", 300))}} if "ntfy" in n else {}), **({"discord": {"enabled": bool(n["discord"].get("enabled"))}} if "discord" in n else {})}
+    if b.get("discord_url") and not discord_url(text(b["discord_url"], 300)): raise Bad(L("Địa chỉ webhook của Discord không hợp lệ", "Bad Discord webhook address"))
+    if b.get("ntfy_token") and not re.fullmatch(r"[\w.-]{1,200}", str(b["ntfy_token"])): raise Bad(L("Token ntfy không hợp lệ", "Bad ntfy token"))
+    for k in ("adguard_password", "router_password", "telegram_token", "ntfy_token", "discord_url"):
         if isinstance(b.get(k), str) and b[k]: a.cfg.set_secret(k, b[k][:300])
     a.cfg.update(p); a.db.audit(u["name"], "settings", ",".join(sorted(p)) or "secrets"); h.later(a.hub.do_adguard); h.later(a.hub.do_router); return shown(a)
+@route("POST", "/api/notify/test", "owner")
+def notify_test(h, a, u, q, b):
+    if a.hub.src.demo: raise Bad(L("Demo không gửi tin ra ngoài", "The demo sends no messages"), 409)
+    r = a.hub.notifier.test(); a.db.audit(u["name"], "notify.test", ",".join(r), result=json.dumps(r, ensure_ascii=False)); return r
 @route("POST", "/api/backup", "owner")
 def backup_now(h, a, u, q, b): ok = a.hub.make_backup(); a.db.audit(u["name"], "backup", "nooshome", result=str(ok)); a.hub.upkeep(); return {"ok": ok}
 @route("POST", "/api/automations", "owner")

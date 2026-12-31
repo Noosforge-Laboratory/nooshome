@@ -11,6 +11,7 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Services: a check can require a text in the page, and every service shows its uptime over 24 hours, 7 days and 30 days.
 - Status page at `/status`: read only, no sign-in, with the names and states of the services the Owner picks. Off by default.
 - Weekly maintenance times on the Incidents page: incidents are recorded but no message is sent.
+- Alerts can also go to ntfy and Discord, and a button in Settings sends a test message.
 
 ### Changed
 - An incident that begins during a silence and is still there afterwards is now reported when the silence ends. Before, nobody was told.

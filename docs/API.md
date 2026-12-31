@@ -51,6 +51,7 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | PATCH | `/api/users/<i>` | owner |  |
 | GET | `/api/settings` | owner |  |
 | POST | `/api/settings` | owner |  |
+| POST | `/api/notify/test` | owner | send a test message to every channel that is on; gives the error of each, or null |
 | POST | `/api/backup` | owner | back up now |
 | POST | `/api/automations` | owner |  |
 | DELETE | `/api/automations/<i>` | owner |  |
