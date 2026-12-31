@@ -61,6 +61,7 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/ssh` | owner | save one: name, host, user, port. No password or key |
 | DELETE | `/api/ssh/<i>` | owner |  |
 | GET | `/api/working` | operator | open Claude sessions, programs in terminals, SSH connections; secrets in commands are masked |
+| GET | `/api/bots?span=7d\|30d\|90d` | operator | bots named in the settings, Claude tokens per day, bot, model and folder; no conversation text |
 | GET | `/api/terms` | owner | terminals and SSH addresses |
 | POST | `/api/terms/unlock` | owner | the password again; lasts until 2 hours without a key press |
 | POST | `/api/terms/lock` | owner | ask for the password again |
