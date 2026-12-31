@@ -22,6 +22,14 @@ class Counting(unittest.TestCase):
         x = tokens.Tokens(self.db, [{"name": "A", "unit": "a.service", "tokens": {"type": "sqlite", "path": p}}, {"name": "B", "unit": "b.service", "tokens": {"type": "jsonl", "path": j}}, {"name": "C", "unit": "c.service"}, {"name": "D", "unit": "d.service", "tokens": {"type": "sqlite", "path": self.t.name + "/none.db"}}], self.f)
         self.assertEqual(self.total(x), (5, 102, 4, 6, 28)); c.execute("UPDATE llm_use SET requests=4,tokens_in=150"); c.commit(); c.close(); self.assertEqual(self.total(x), (6, 152, 4, 6, 28))
         self.assertEqual(x.errors, {"D": "OperationalError"}); self.assertFalse(os.path.exists(self.t.name + "/none.db")); self.assertEqual(x.today()["A"]["usd"], .5); self.assertEqual({w["who"]: w["n"] for w in x.report("7d")["who"]}, {"A": 4, "B": 2})
+class Plans(unittest.TestCase):
+    def test_left(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); db = Store(t.name + "/x.db"); self.addCleanup(db.close); seen = []; ans = [200, {"tokens_total": 50, "tokens_remaining": 31, "expires_at": "2027-01-27T13:55:16.419Z"}]
+        with open(t.name + "/k", "w") as h: h.write("sk-secret\n")
+        g = FakeHTTP(lambda m, p, b, h: seen.append((p, h.get("Authorization"))) or tuple(ans)); self.addCleanup(g.close); x = tokens.Tokens(db, folder=t.name, plans=[{"name": "G", "url": g.url + "/v1/usage", "key_file": t.name + "/k"}, {"name": "H", "url": "http://evil.example/", "key_file": t.name + "/k"}])
+        x.ask_plans(); x.ask_plans(); self.assertEqual(seen, [("/v1/usage", "Bearer sk-secret")], "asked once in ten minutes"); a = x.left["G"]; self.assertEqual((a["total"], a["left"], a["ends"], a["error"]), (50, 31, 1801058116, None)); self.assertEqual(x.left["H"]["error"], "ValueError"); self.assertNotIn("sk-secret", json.dumps(x.left))
+        ans[:] = [500, {}]; x.asked -= 700; x.ask_plans(); self.assertEqual((x.left["G"]["left"], x.left["G"]["error"]), (31, "HTTP 500"))
+        ans[:] = [200, {"tokens_total": "x", "tokens_remaining": 1}]; x.asked -= 700; x.ask_plans(); self.assertEqual((x.left["G"]["left"], x.left["G"]["error"]), (31, "ValueError"))
 class Page(AppCase):
     def test_who_may_read(self):
         self.assertEqual(self.user("view")("GET", "/api/bots")[0], 403); self.assertEqual(Client(self.base)("GET", "/api/bots")[0], 401); c = self.user("oper"); tokens.demo(self.db); s, d = c("GET", "/api/bots?span=7d"); self.assertEqual((s, len(d["days"])), (200, 7)); self.assertGreater(d["total"]["n"], 0); self.assertEqual(c("GET", "/api/bots?span=9y")[0], 400)

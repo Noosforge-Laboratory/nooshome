@@ -23,6 +23,7 @@ DEFAULTS = {
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
     "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine
     "bots": [],                                    # {"unit","name","tokens":{"type":"sqlite"|"jsonl","path"}}; tokens is optional, see docs/GUIDE.md
+    "token_plans": [],                             # {"name","url","key_file","used_by":[]}: how much of a prepaid token plan is left, see docs/GUIDE.md
     "noospire": False,                             # extra page for people who run NoosPire on this machine
     "db_max_mb": 400,
     "timezone": "Asia/Ho_Chi_Minh",

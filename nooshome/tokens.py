@@ -1,6 +1,6 @@
 """How many Claude tokens this machine uses: Claude Code's own log files, plus the bots named in the settings.
 Only the counters, the model, the folder and the time are kept. The text of a conversation is never stored or shown."""
-import datetime, glob, hashlib, json, os, sqlite3, time
+import datetime, glob, hashlib, json, os, sqlite3, time, urllib.error, urllib.request
 
 SPANS = {"7d": 7, "30d": 30, "90d": 90}
 SUMS = "count(*) n, sum(fresh) fresh, sum(cw) cw, sum(cr) cr, sum(out) out"
@@ -23,8 +23,21 @@ def plain(name):
         d = json.loads(line); return key(name, f"{pos} {d['t']}"), stamp(d["t"]), name, str(d.get("model") or "")[:80], "", *(count(d.get(k)) for k in ("input", "cache_write", "cache_read", "output"))
     return f
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a): return None               # the key is only for the address in the settings
+def plan(p):
+    """Ask a gateway how many tokens are left. The key is read from its own file each time and is never stored or shown."""
+    if not p["url"].startswith(("https://", "http://127.0.0.1:")): raise ValueError("https only")
+    with open(os.path.expanduser(p["key_file"])) as f: k = f.read().strip()
+    with urllib.request.build_opener(Stay).open(urllib.request.Request(p["url"], headers={"Authorization": "Bearer " + k, "User-Agent": "NoosHome"}), timeout=15) as r: d = json.loads(r.read(20000))
+    total, left = d["tokens_total"], d["tokens_remaining"]
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (total, left)): raise ValueError("bad answer")
+    try: ends = stamp(d["expires_at"])
+    except (KeyError, ValueError, TypeError, AttributeError): ends = None
+    return {"total": total, "left": left, "ends": ends}
+
 class Tokens:
-    def __init__(self, db, bots=(), folder=None): self.db, self.bots, self.folder = db, bots, folder or os.path.expanduser("~/.claude/projects"); self.errors = {}; self.ready = False
+    def __init__(self, db, bots=(), folder=None, plans=()): self.plans, self.left, self.asked = plans, {}, 0; self.db, self.bots, self.folder = db, bots, folder or os.path.expanduser("~/.claude/projects"); self.errors = {}; self.ready = False
     def _file(self, path, parse):
         """Read what was added since last time. A last line that is still being written waits for the next round."""
         st = os.stat(path); old = self.db.one("SELECT * FROM llm_files WHERE path=?", (path,)); pos = old["pos"] if old and old["ino"] == st.st_ino and old["pos"] <= st.st_size else 0
@@ -65,6 +78,15 @@ class Tokens:
                 self.errors.pop(name, None)
             except (OSError, sqlite3.Error) as e: self.errors[name] = type(e).__name__
         self.db.run("DELETE FROM llm WHERE t<?", (int(time.time()) - 400 * 86400,)); self.ready = True
+    def ask_plans(self):
+        """Every 10 minutes. A failed question keeps the last answer and its time."""
+        if time.monotonic() - self.asked < 600 and self.asked: return
+        self.asked = time.monotonic()
+        for p in self.plans:
+            old = self.left.get(p["name"], {})
+            try: new = {**plan(p), "t": int(time.time()), "error": None}
+            except (OSError, ValueError, KeyError, TypeError) as e: new = {**old, "error": f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__}
+            self.left[p["name"]] = {"name": p["name"], "used_by": p.get("used_by", []), **new}
     # ---- reading
     def today(self):
         d = time.strftime("%Y-%m-%d"); t = int(time.mktime(time.strptime(d, "%Y-%m-%d"))); out = {r.pop("who"): r for r in self.db.q(f"SELECT who,{SUMS} FROM llm WHERE t>=? GROUP BY who", (t,))}

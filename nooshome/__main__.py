@@ -23,6 +23,7 @@ def app(cfg, demo=False):
         if not db.ids: fill(db)
         tokens.demo(db); cfg.data["bots"] = [{"unit": "family-bot.service", "name": "Demo family bot", "tokens": {"type": "jsonl", "path": ""}}]
         hub = Hub(cfg, db, DemoHelper(), DemoSource())
+        hub.tokens.left = {"Demo": {"name": "Demo plan", "used_by": ["Demo family bot"], "total": 50_000_000, "left": 31_000_000, "ends": int(time.time()) + 27 * 86400, "t": int(time.time()), "error": None}}
     else: hub = Hub(cfg, db)
     return web.App(cfg, db, auth, hub, Actions(hub, auth))
 def serve(cfg, port=None, demo=False):
