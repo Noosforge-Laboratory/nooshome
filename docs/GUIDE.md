@@ -37,6 +37,17 @@ Không có bước build: giao diện là file tĩnh, thư viện ngoài duy nh�
 
 Phục hồi: `restore` ghi ra thư mục mới và không đụng dữ liệu đang chạy. Dừng dịch vụ, đổi thư mục dữ liệu sang bản vừa phục hồi, chạy lại. File backup không chứa mật khẩu AdGuard, router hay token, nên phải nhập lại.
 
+## Bot và token Claude
+Token của Claude Code được đếm tự động từ `~/.claude/projects`. NoosHome chỉ giữ con số, model, thư mục và giờ. Bot thì khai báo trong `config.json` (thư mục dữ liệu), rồi `systemctl --user restart nooshome`:
+```json
+"bots": [
+  {"unit": "my-bot.service", "name": "My bot", "tokens": {"type": "jsonl", "path": "~/my-bot/data/usage.jsonl"}}
+]
+```
+- `unit`: dịch vụ systemd của người dùng, file nằm trong `~/.config/systemd/user`. Bỏ `tokens` nếu bot không ghi lại token.
+- `jsonl`: bot ghi thêm một dòng cho mỗi lượt gọi: `{"t": 1767200000, "model": "…", "input": 1, "cache_write": 2, "cache_read": 3, "output": 4}`.
+- `sqlite`: bot có sẵn bảng `llm_use(day, requests, tokens_in, tokens_out, usd)`. File chỉ được mở để đọc.
+
 ## Máy khác
 Trang **Mọi máy** có đủ các bước:
 1. Trên máy chủ: `./nooshome.sh agents enable --address IP` (địa chỉ Wi-Fi hoặc Tailscale của máy chủ), rồi `systemctl --user restart nooshome`. Tường lửa có thể vẫn chặn cổng 8789.

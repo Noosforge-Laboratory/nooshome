@@ -53,6 +53,7 @@
 | **Mọi máy** | Nhiều máy trên một trang, có lịch sử và cảnh báo. Agent nhỏ chỉ gửi số đo, không nhận lệnh |
 | **Lưu lượng** | Dữ liệu đã dùng theo giờ, ngày, tháng, chương trình và container |
 | **Đang làm** | Phiên Claude Code, chương trình trong terminal, kết nối SSH |
+| **Bot & AI** | Các bot chạy nền, token Claude theo ngày, bot, model và thư mục, dịch vụ nào đang làm việc. Cách khai báo ở [Hướng dẫn](docs/GUIDE.md) |
 | **Dịch vụ** | Container Docker và stack Compose. Luôn xem trước rồi mới làm; cập nhật stack lỗi thì tự quay lại nếu còn image cũ |
 | **Mạng** | Thiết bị, cổng đang mở, mọi trang web máy đang chạy, kiểm tra router và DNS |
 | **AdGuard Home** | Số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo" |

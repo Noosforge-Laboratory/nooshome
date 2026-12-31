@@ -49,6 +49,12 @@ CREATE TABLE usage(t INTEGER, kind TEXT, name TEXT, rx INTEGER, tx INTEGER, PRIM
 """
 CREATE TABLE ssh_hosts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, user TEXT DEFAULT '', host TEXT NOT NULL, port INTEGER DEFAULT 22, created INTEGER);
 """,
+"""
+CREATE TABLE llm(id INTEGER PRIMARY KEY, t INTEGER, who TEXT, model TEXT, folder TEXT, fresh INTEGER, cw INTEGER, cr INTEGER, out INTEGER);
+CREATE INDEX llm_t ON llm(t);
+CREATE TABLE llm_files(path TEXT PRIMARY KEY, pos INTEGER, ino INTEGER);
+CREATE TABLE llm_day(day TEXT, who TEXT, n INTEGER, tin INTEGER, tout INTEGER, usd REAL, PRIMARY KEY(day,who));
+""",
 ]
 DAY = 86400
 RANGES = {"15m": (900, 5), "1h": (3600, 15), "24h": (DAY, 300), "7d": (7 * DAY, 1800), "30d": (30 * DAY, 7200)}
