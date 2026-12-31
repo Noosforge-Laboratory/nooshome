@@ -222,7 +222,7 @@ def scope_of(a):
     if a.startswith("127.") or a == "::1": return "loopback"
     return "vpn" if re.match(r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c", a) else "lan"
 
-UNIT_KEYS = "Id,Description,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,ControlGroup,NRestarts,LoadState,Result,ExecMainStatus"
+UNIT_KEYS = "Id,Description,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,ControlGroup,NRestarts,LoadState,Result,ExecMainStatus,CPUUsageNSec"
 SYSTEM_UNITS = ["docker.service", "AdGuardHome.service", "systemd-resolved.service", "NetworkManager.service", "ssh.service", "tailscaled.service", "cron.service"]
 def units():
     d = os.path.expanduser("~/.config/systemd/user"); mine = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.endswith(".service") and "@." not in f)
@@ -235,7 +235,7 @@ def units():
             if not u.get("Id") or u.get("LoadState") != "loaded": continue
             m = re.search(r"^anon (\d+)", read(f"/sys/fs/cgroup{u.get('ControlGroup') or '/none'}/memory.stat"), re.M); a = int(u.get("ActiveEnterTimestampMonotonic") or 0) / 1e6
             out.append({"id": u["Id"], "scope": scope, "description": u.get("Description"), "state": u.get("ActiveState"), "sub": u.get("SubState"), "enabled": u.get("UnitFileState") == "enabled",
-                        "since": round(up - a) if a and u.get("ActiveState") == "active" else None, "mem": int(m[1]) if m else None, "restarts": int(u.get("NRestarts") or 0), "result": u.get("Result")})
+                        "since": round(up - a) if a and u.get("ActiveState") == "active" else None, "mem": int(m[1]) if m else None, "restarts": int(u.get("NRestarts") or 0), "result": u.get("Result"), "cpu_ns": int(n) if (n := u.get("CPUUsageNSec", "")).isdigit() and int(n) < 1 << 63 else None})
     return out
 def timers():
     out = []
