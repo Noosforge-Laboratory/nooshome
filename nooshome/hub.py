@@ -346,5 +346,6 @@ class Hub:
             f = sorted(((os.path.getmtime(p), os.path.getsize(p)) for p in glob.glob(os.path.expanduser(w["path"]), recursive=True) if os.path.isfile(p)), reverse=True); good = next((x for x in f if x[1] >= w.get("min_bytes", 1)), None); late = not good or now - good[0] > w.get("max_age_h", 48) * 3600
             watch.append({"name": w["name"], "last": int(good[0]) if good else None, "bytes": good[1] if good else None, "late": late, "files": len(f)}); self.alerts.observe("backup_late", w["name"], late, "")
         disk = shutil.disk_usage(self.cfg.dir); self.put("meta", {"started": self.started, "db_bytes": self.db.size(), "series": len(self.db.ids), "backups": self.db.q("SELECT * FROM backups ORDER BY t DESC LIMIT 10"), "watch": watch, "free": disk.free, "power": self.db.q("SELECT * FROM power_jobs WHERE state='waiting'")}, step=60)
+        self.alerts.late()
         if not self.src.demo: self.notifier.flush()
         self.incidents_changed()
