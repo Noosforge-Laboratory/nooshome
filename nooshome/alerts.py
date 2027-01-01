@@ -9,6 +9,7 @@ RULES = {   # threshold and time can be changed by the owner
     "unit_failed": (L("Dịch vụ systemd bị lỗi", "A systemd unit failed"), 1, 0), "oom": (L("Máy hết RAM, có process bị dừng", "Out of memory, a process was killed"), 1, 0), "device_new": (L("Thiết bị mới trong mạng", "New device on the network"), 1, 0),
     "agent_lost": (L("Mất kết nối agent", "Agent connection lost"), 180, 0), "backup_late": (L("Backup quá hạn", "Backup is overdue"), 1, 0), "cert_soon": (L("Chứng chỉ sắp hết hạn", "Certificate expires soon"), 14, 0),
     "source_lost": (L("Mất dữ liệu đo", "Measurements are missing"), 1, 0), "job_gone": (L("Tác vụ training biến mất", "A training job disappeared"), 1, 0),
+    "bot_down": (L("Bot không chạy", "A bot is not running"), 1, 120), "tokens_low": (L("Gói token sắp hết", "Token plan almost used up"), 10, 0), "plan_ends": (L("Gói token sắp hết hạn", "Token plan ends soon"), 3, 0),
 }
 OFF = {"job_gone"}; COOLDOWN, CLEAR, QUEUE = 600, 30, 100
 

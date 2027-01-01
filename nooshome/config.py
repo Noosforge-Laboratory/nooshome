@@ -18,7 +18,7 @@ DEFAULTS = {
     "protect": [],                                 # MAC/IP that must never be paused
     "backup": {"enabled": True, "hour": 3, "dir": "", "keep": 7},
     "backup_watch": [],                            # {"name","path","max_age_h","min_bytes"}
-    "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}},
+    "notify": {"telegram": {"enabled": False, "chat": "", "token_file": ""}, "webhook": {"enabled": False, "url": ""}, "mute": []},      # token_file: read the bot token from there; mute: machines or targets that never send a message
     "power": {"schedule_enabled": False},
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
     "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine

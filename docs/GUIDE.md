@@ -53,6 +53,13 @@ Gói token trả trước (cổng trung gian có trả `tokens_total`, `tokens_r
 "token_plans": [{"name": "Gateway", "url": "https://gateway.example/v1/usage", "key_file": "~/.config/my-bot/llm_key", "used_by": ["My bot"]}]
 ```
 
+## Cảnh báo qua Telegram
+Bật trong Cài đặt, hoặc trong `config.json`. `token_file` cho phép dùng chung token với một bot có sẵn mà không phải chép token ra. `mute` là tên máy hay mục không cần nhắn, ví dụ laptop hay tắt; sự cố của chúng vẫn hiện trên trang.
+```json
+"notify": {"telegram": {"enabled": true, "chat": "123456789", "token_file": "~/.config/my-bot/telegram_token"}, "mute": ["my-laptop"]}
+```
+Mất Internet thì tin được gửi khi có mạng lại. Máy chủ tắt hẳn thì không gửi được.
+
 ## Máy khác
 Trang **Mọi máy** có đủ các bước:
 1. Trên máy chủ: `./nooshome.sh agents enable --address IP` (địa chỉ Wi-Fi hoặc Tailscale của máy chủ), rồi `systemctl --user restart nooshome`. Tường lửa có thể vẫn chặn cổng 8789.
