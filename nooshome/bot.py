@@ -3,7 +3,7 @@ so it opens no port, and NoosHome keeps running without it. It listens to one pe
 Everything about the machine is asked through gate.py; every action goes preview -> button -> run, like in the browser."""
 import base64, datetime, hashlib, html, http.client, json, os, re, secrets, shutil, socket, sqlite3, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from . import agent, chat as ai, gate, pics, speedtest, working
+from . import agent, chat as ai, cloud, gate, notify, pics, speedtest, working
 from .helper import HelperDown, Refused
 from .i18n import L, pick
 from .pics import size
@@ -111,7 +111,7 @@ class Bot:
             try:
                 with open(os.path.expanduser(c["key_file"])) as f: key = f.read().strip()
             except OSError: print("bot: the chat key could not be read", file=sys.stderr)
-        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None
+        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None; self.clouds = {n: cloud.Cloud(cfg.secret("cf:" + n)) for n in cfg["cloudflare"]["names"] if cfg.secret("cf:" + n)}; self.cf_next = 0
     def t(self, vi, en): return vi if self.lang == "vi" else en
     def p(self, s): return pick(s, self.lang)
     def sz(self, n, per=""): return size(n, self.lang, per)
@@ -169,9 +169,9 @@ class Bot:
         except TgError as e:
             if e.code == 400 and k not in ("v", "n"): return        # pressed long ago, while the bot was away: too late to act on it
         if k in ("v", "n"): return self.show(v, mid if k == "v" else None)
-        f = {"a": self.ask_first, "d": self.at_once, "r": self.run, "x": self.cancel, "p": self.confirmed, "pc": self.power_cancel, "ack": self.ack, "sil": self.silence, "spd": self.speed, "nx": self.note_del, "rx": self.remind_del, "rd": self.remind_done, "rz": self.remind_later, "f": self.file_send, "t": self.toggle, "w": self.wait_for, "dg": self.digest_now, "new": self.forget, "c": self.chart, "g": self.agent_go, "gs": self.agent_stop, "gr": self.agent_more}.get(k)
+        f = {"a": self.ask_first, "d": self.at_once, "r": self.run, "x": self.cancel, "p": self.confirmed, "pc": self.power_cancel, "ack": self.ack, "sil": self.silence, "spd": self.speed, "nx": self.note_del, "rx": self.remind_del, "rd": self.remind_done, "rz": self.remind_later, "f": self.file_send, "t": self.toggle, "w": self.wait_for, "dg": self.digest_now, "new": self.forget, "c": self.chart, "cr": self.cf_roll, "g": self.agent_go, "gs": self.agent_stop, "gr": self.agent_more}.get(k)
         if f: f(v, mid if k != "c" or "photo" in q["message"] else None)
-    CMD = {"start": "home", "menu": "home", "mang": "net", "claude": "claude", "bot": "bots", "hatang": "infra", "tuxa": "remote", "may": "desk", "windows": "machines", "luu": "store", "suco": "inc", "nguon": "power", "baodong": "alerts"}
+    CMD = {"start": "home", "menu": "home", "mang": "net", "claude": "claude", "bot": "bots", "hatang": "infra", "tuxa": "remote", "may": "desk", "windows": "machines", "luu": "store", "suco": "inc", "nguon": "power", "cloudflare": "cf", "baodong": "alerts"}
     def hear(self, m):
         if any(k in m for k in ("document", "photo", "video", "audio", "voice", "animation", "video_note")): return self.file_in(m)
         s = (m.get("text") or "").strip(); w = self.wait if self.wait and self.wait[1] > time.time() else None; self.wait = None
@@ -334,7 +334,66 @@ class Bot:
         d = self.state()[0]; c = (d.get("docker") or {}).get("containers", []); up = sum(x["state"] == "running" for x in c); s = d.get("services") or []; bad = [u for u in self.units(d).values() if u["state"] == "failed"]; ag = d.get("adguard"); b = next((x for x in (d.get("meta") or {}).get("backups") or [] if x["ok"]), None)
         o = [f"Container: {up}/{len(c)} " + self.t("đang chạy", "running")] + [("🟢 " if x.get("ok") else "🔴 ") + E(x["name"]) + (f" · {x['ms']} ms" if x.get("ok") and x.get("ms") else "") for x in s[:12]] + ([self.t("Dịch vụ lỗi: ", "Failed services: ") + E(", ".join(x["id"] for x in bad[:6]))] if bad else []) + ([self.t("Backup gần nhất: ", "Last backup: ") + clock(b["t"])] if b else [])
         if ag: o.append("AdGuard: " + (self.t("đang lọc", "filtering") if ag["protection"] else self.t("đang tạm dừng", "paused")))
-        return self.t("🧱 <b>Hạ tầng</b>\n", "🧱 <b>Services</b>\n") + "\n".join(o), [[("🐳 Container", "v:cts"), (self.t("⚙️ Dịch vụ", "⚙️ Units"), "v:units")], [("🚪 Portal", "v:portal"), ("🛡 AdGuard", "v:adguard")], [(self.t("💾 Backup ngay", "💾 Back up now"), self.once(self.backup))], self.back(again="infra")]
+        return self.t("🧱 <b>Hạ tầng</b>\n", "🧱 <b>Services</b>\n") + "\n".join(o), [[("🐳 Container", "v:cts"), (self.t("⚙️ Dịch vụ", "⚙️ Units"), "v:units")], [("🚪 Portal", "v:portal"), ("🛡 AdGuard", "v:adguard")], [("☁️ Cloudflare", "v:cf")], [(self.t("💾 Backup ngay", "💾 Back up now"), self.once(self.backup))], self.back(again="infra")]
+    # ---- Cloudflare
+    def cf_accounts(self):
+        """Every account the tokens can see. One token that stopped working does not hide the others."""
+        out, bad = [], None
+        for n, c in self.clouds.items():
+            try: out += [(n, c, a) for a in c.accounts()]
+            except Refused as e: bad = e
+        if bad and not out: raise bad
+        return out
+    @staticmethod
+    def cf_day(now=None): return int(now or time.time()) // DAY * DAY      # Cloudflare counts its days in UTC
+    def v_cf(self, a):
+        head = "☁️ <b>Cloudflare</b>\n"
+        if not self.clouds: return head + self.t("Chưa có tài khoản nào. Trên máy, chạy <code>nooshome cloudflare link</code> để tạo token, rồi <code>nooshome cloudflare add TÊN</code>", "No account yet. On the machine run <code>nooshome cloudflare link</code>, then <code>nooshome cloudflare add NAME</code>"), [self.back("infra")]
+        o, rows, top = [], [], self.cfg["cloudflare"]["daily_requests"]
+        for n, c in self.clouds.items():
+            try:
+                for acc in c.accounts():
+                    u = c.usage(acc["id"], self.cf_day()); w = c.workers(acc["id"]); r, e = (sum(x[k] for x in u.values()) for k in ("requests", "errors"))
+                    o.append(f"<b>{E(n)}</b>\n<pre>{bar(100 * r / top) if top else ''} {short(r)}" + (f" / {short(top)}" if top else "") + self.t(f" lượt\n{e} lỗi · {len(w)} Worker", f" requests\n{e} errors · {len(w)} Workers") + "</pre>")
+                    l = [(("🔴 " if (u.get(x["name"]) or {}).get("errors") else "🟢 " if x["name"] in u else "⚪ ") + x["name"] + (f" · {short(u[x['name']]['requests'])}" if x["name"] in u else ""), "v:cfw:" + self.book.ref([n, acc["id"], x["name"]])) for x in sorted(w, key=lambda x: -(u.get(x["name"]) or {"requests": 0})["requests"])][:30]; rows += [l[i:i + 2] for i in range(0, len(l), 2)]
+                    rows.append([(f"🗄 D1 {n}", "v:cfd:" + self.book.ref([n, acc["id"]]))])
+            except Refused as x: o.append(f"<b>{E(n)}</b>\n⚠️ {E(self.p(str(x)))}")
+        return head + "\n".join(o) + self.t("\n<i>Tính từ 7:00 sáng giờ Việt Nam, lúc Cloudflare sang ngày mới. 🔴 hôm nay có lỗi, ⚪ chưa có lượt nào.</i>", "\n<i>Since 00:00 UTC. 🔴 had errors today, ⚪ no requests yet.</i>"), [*rows, *([[(self.t("📈 Biểu đồ", "📈 Chart"), "c:cf:24h")]] if pics.ready() else []), self.back("infra", "cf")]
+    def cf_get(self, ref, n):
+        x = self.book.deref(ref)
+        if not isinstance(x, list) or len(x) != n or x[0] not in self.clouds: raise Refused(L("Không còn mục này", "This is gone"))
+        return self.clouds[x[0]], x
+    def v_cfw(self, ref):
+        c, (n, acc, w) = self.cf_get(ref, 3); u = c.usage(acc, time.time() - DAY, w).get(w) or {"requests": 0, "errors": 0, "cpu": 0}; d = c.deployments(acc, w); o = []
+        for i, x in enumerate(d[:5]): o.append(("▶️ " if i == 0 else "• ") + (clock(x["t"]) if x["t"] else "?") + " <code>" + ", ".join(v[:8] + (f" {p:g} %" if p != 100 else "") for v, p in x["versions"]) + "</code>" + (f" {E(redact(x['note']))}" if x["note"] else ""))
+        now = d[0]["versions"][0][0] if d and len(d[0]["versions"]) == 1 else None; old = []
+        for x in d[1:]:
+            v = x["versions"][0][0] if len(x["versions"]) == 1 else None
+            if v and v != now and v not in [y[0] for y in old]: old.append((v, x["t"]))
+        rows = [[(self.t(f"⏪ Về bản {v[:8]} ({clock(t) if t else '?'})", f"⏪ Back to {v[:8]} ({clock(t) if t else '?'})"), "cr:" + self.book.ref([n, acc, w, v, t]))] for v, t in old[:3]]
+        return f"☁️ <b>{E(w)}</b> · {E(n)}\n" + self.t(f"24 giờ qua: {short(u['requests'])} lượt, {u['errors']} lỗi, CPU nặng nhất {u['cpu'] / 1000:.0f} ms", f"24 hours: {short(u['requests'])} requests, {u['errors']} errors, CPU p99 {u['cpu'] / 1000:.0f} ms") + self.t("\n\n<b>Các lần đưa lên</b>\n", "\n\n<b>Deployments</b>\n") + ("\n".join(o) or "–"), [*rows, self.back("cf", "cfw:" + ref)]
+    def cf_roll(self, ref, mid):
+        """A preview, then one button. The state is read again right before it runs."""
+        c, (n, acc, w, v, t) = self.cf_get(ref, 5); d = c.deployments(acc, w); cur = d[0]["versions"]
+        def f():
+            if c.deployments(acc, w)[0]["versions"] != cur: raise Refused(L("Worker vừa có bản khác được đưa lên, nên chưa làm gì. Mở lại để xem", "Someone deployed in the meantime, so nothing was done"))
+            c.roll(acc, w, v); new = c.deployments(acc, w)[0]["versions"]; print("bot cloudflare rollback", w, v[:8], file=sys.stderr)
+            return self.t(f"✅ <b>{E(w)}</b> đang chạy bản <code>{v[:8]}</code>", f"✅ <b>{E(w)}</b> now runs <code>{v[:8]}</code>") if new == [(v, 100)] else self.t("⚠️ Cloudflare đã nhận nhưng chưa thấy đổi, mở lại Worker để xem", "⚠️ Accepted, but the change is not visible yet")
+        self.say(self.t(f"❓ <b>Đưa {E(w)} về bản cũ</b>\n\n• Đang chạy: <code>{cur[0][0][:8]}</code>\n• Chuyển sang: <code>{v[:8]}</code>, đưa lên lúc {clock(t) if t else '?'}\n• Ảnh hưởng ngay tới người đang dùng trang\n• Dữ liệu D1, KV, R2 giữ nguyên, không quay lại theo\n\nNút hết hạn sau 2 phút.", f"❓ <b>Roll {E(w)} back</b>\n\n• Running: <code>{cur[0][0][:8]}</code>\n• Target: <code>{v[:8]}</code>, from {clock(t) if t else '?'}\n• Visitors are affected at once\n• Data in D1, KV and R2 stays as it is\n\nThe button expires in 2 minutes."), [[(self.t("⏪ Chuyển về", "⏪ Roll back"), self.once(f), "danger"), (self.t("Huỷ", "Cancel"), "x:cf")]], mid)
+    def v_cfd(self, ref): c, (n, acc) = self.cf_get(ref, 2); return f"🗄 <b>D1 · {E(n)}</b>\n" + ("\n".join(f"• {E(x['name'])} {self.sz(x['size'])}" for x in c.databases(acc)) or self.t("Không có database nào", "No databases")), [self.back("cf")]
+    def cf_watch(self, now=None):
+        """Every 10 minutes: close to the daily limit, or a Worker that suddenly fails a lot."""
+        now = now or time.time()
+        if not self.clouds or now < self.cf_next: return
+        self.cf_next = now + 600; top = self.cfg["cloudflare"]["daily_requests"]
+        if not self.on("cf"): return
+        night = bool(notify.quiet_end(self.cfg["notify"]["quiet"], now))      # at night: still sent, but without a sound
+        for n, c, a in self.cf_accounts():
+            r = sum(x["requests"] for x in c.usage(a["id"], self.cf_day(now)).values()); k = f"cf80:{a['id']}"
+            if top and r >= .8 * top and self.book.get(k, 0) != self.cf_day(now): self.say(self.t(f"☁️ <b>{E(n)}</b> đã dùng {short(r)} / {short(top)} lượt hôm nay. Hết thì các trang ngừng chạy tới 7:00 sáng.", f"☁️ <b>{E(n)}</b> used {short(r)} of {short(top)} requests today."), [[("☁️ Cloudflare", "n:cf")]], quiet=night); self.book.set(k, self.cf_day(now))
+            for w, u in c.usage(a["id"], now - 1800).items():
+                k = f"cfe:{a['id']}:{w}"
+                if u["errors"] >= 20 and u["errors"] >= .1 * u["requests"] and now - self.book.get(k, 0) > 6 * HOUR: self.say(self.t(f"🔴 <b>{E(w)}</b> lỗi {u['errors']} trên {u['requests']} lượt trong 30 phút qua", f"🔴 <b>{E(w)}</b>: {u['errors']} of {u['requests']} requests failed in 30 minutes"), [[(self.t("Xem Worker", "See the Worker"), "n:cfw:" + self.book.ref([n, a["id"], w]))]], quiet=night); self.book.set(k, now)
     def backup(self): return self.t("💾 Đã backup và kiểm tra bản sao", "💾 Backup made and checked") if self.post("/api/backup")["ok"] else self.t("⚠️ Backup lỗi, xem trang NoosHome", "⚠️ The backup failed, see NoosHome")
     def v_cts(self, a):
         c = sorted((self.state()[0].get("docker") or {}).get("containers", []), key=lambda x: (x["state"] != "running", x["name"])); i = {"healthy": "🟢", "unhealthy": "🔴", "starting": "🟡"}; rows = [((i.get(x["health"]) or "🟢" if x["state"] == "running" else "⚫") + " " + x["name"], "v:ct:" + self.book.ref(x["name"])) for x in c if x["state"] == "running" or x["allowed"]][:40]; off = sum(x["state"] != "running" for x in c)
@@ -407,11 +466,11 @@ class Bot:
     def ack(self, v, mid): self.post(f"/api/incidents/{int(v)}/ack"); self.show("inc", mid)
     def silence(self, v, mid): m = int(v) if v in ("60", "480") else 60; self.post("/api/silences", minutes=m, reason="Telegram"); self.say(self.t(f"🔕 Im cảnh báo tới {clock(time.time() + m * 60)}. Chuyện gì còn lỗi sau đó thì tui báo.", f"🔕 Silent until {clock(time.time() + m * 60)}. What is still broken then will be reported."))
     def v_alerts(self, a):
-        q = self.cfg["notify"]["quiet"]; d = (self.c["digest"] + ["", ""])[:2]; k = [("busy", self.t("Claude làm xong", "Claude finished")), ("wait", self.t("Claude chờ trả lời", "Claude waits for me")), ("am", self.t("Bản tin ", "Digest ") + d[0]), ("pm", self.t("Bản tin ", "Digest ") + d[1])]
-        return self.t("🔔 <b>Bot báo gì cho bạn</b>\nBấm để bật hoặc tắt.", "🔔 <b>What the bot tells you</b>\nTap to switch.") + (self.t(f"\n\nTừ {q['from']}:00 đến {q['to']}:00 chỉ báo chuyện nghiêm trọng, còn lại để tới sáng.", f"\n\nFrom {q['from']}:00 to {q['to']}:00 only serious alerts are sent.") if q["enabled"] else ""), [[(("✅ " if self.on(x) else "⬜ ") + n, f"t:{x}:alerts") for x, n in k[i:i + 2]] for i in (0, 2)] + [self.back()]
+        q = self.cfg["notify"]["quiet"]; d = (self.c["digest"] + ["", ""])[:2]; k = [("busy", self.t("Claude làm xong", "Claude finished")), ("wait", self.t("Claude chờ trả lời", "Claude waits for me")), ("am", self.t("Bản tin ", "Digest ") + d[0]), ("pm", self.t("Bản tin ", "Digest ") + d[1]), *([("cf", "Cloudflare")] if self.clouds else [])]
+        return self.t("🔔 <b>Bot báo gì cho bạn</b>\nBấm để bật hoặc tắt.", "🔔 <b>What the bot tells you</b>\nTap to switch.") + (self.t(f"\n\nTừ {q['from']}:00 đến {q['to']}:00 chỉ báo chuyện nghiêm trọng, còn lại để tới sáng.", f"\n\nFrom {q['from']}:00 to {q['to']}:00 only serious alerts are sent.") if q["enabled"] else ""), [[(("✅ " if self.on(x) else "⬜ ") + n, f"t:{x}:alerts") for x, n in k[i:i + 2]] for i in range(0, len(k), 2)] + [self.back()]
     def toggle(self, v, mid):
         k, _, back = v.partition(":")
-        if k in ("busy", "wait", "am", "pm"): self.book.set("on:" + k, not self.on(k))
+        if k in ("busy", "wait", "am", "pm", "cf"): self.book.set("on:" + k, not self.on(k))
         self.show(back or "alerts", mid)
     def v_help(self, a): return self.t("""💡 <b>Dùng bot thế nào</b>
 /menu mở bảng nút. Hoặc cứ nhắn bình thường để hỏi, ví dụ <i>sao máy chậm vậy?</i>
@@ -535,6 +594,13 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if what == "token":
             r = self.get("/api/bots", span="7d" if span in ("1h", "24h", "7d") else "30d"); day = lambda x: f"{int(x[8:])}/{int(x[5:7])}"; new = [(day(x["day"]), [x["fresh"] + x["cw"], x["out"]]) for x in r["days"]]
             return t("Token Claude", "Claude tokens"), [{"title": t("Mỗi ngày", "Per day"), "note": t("tổng ", "total ") + short(sum(sum(v) for _, v in new)), "unit": "tok", "kind": "bar", "names": [t("gửi vào", "input"), t("trả lời", "output")], "bars": new}, {"title": t("Đọc lại từ bộ nhớ đệm", "Read from cache"), "unit": "tok", "kind": "bar", "names": [""], "bars": [(day(x["day"]), [x["cr"]]) for x in r["days"]]}]
+        if what == "cf":
+            day = span in ("7d", "30d"); n = {"7d": 7, "30d": 30}.get(span, 24); z = DAY if day else HOUR; end = (int(time.time()) // z + 1) * z; P = []
+            for name, c, a in self.cf_accounts():
+                b = {}
+                for k, u in c.usage(a["id"], end - n * z, hourly=True).items(): x = b.setdefault(k // z * z, [0, 0]); x[0] += u["requests"] - u["errors"]; x[1] += u["errors"]
+                l = [(time.strftime("%-d/%-m" if day else "%H", local(i)), b.get(i, [0, 0])) for i in range(end - n * z, end, z)]; P.append({"title": f"{name}: " + t("lượt mỗi ngày" if day else "lượt mỗi giờ", "requests per day" if day else "requests per hour"), "note": t("tổng ", "total ") + short(sum(sum(v) for _, v in l)), "unit": "tok", "kind": "bar", "names": [t("ổn", "fine"), t("lỗi", "errors")], "bars": l})
+            return "Cloudflare", P[:6]
         line = lambda title, unit, s, top=None, f=None: {"title": title, "unit": unit, "max": top, "s": s, "f": f}
         if what == "net": P = [line(t("Card mạng của máy", "This machine's network card"), "B/s", [(f"if.{dev}.rx", t("nhận", "received")), (f"if.{dev}.tx", t("gửi", "sent"))]), line(t("Router, DNS, Internet", "Router, DNS, Internet"), "ms", [("net.gateway", "router"), ("net.dns", "DNS"), ("net.https", "Internet")])]
         elif what == "pc": P = [p for x in d.get("agents") or [] if not x.get("revoked") for p in (line(f"{x['name']}: CPU", "%", [(f"agent.{x['id']}.cpu", "CPU")], 100), line(f"{x['name']}: " + t("RAM còn trống", "available memory"), "B", [(f"agent.{x['id']}.ram.available", "RAM")], ((x.get("info") or {}).get("last") or {}).get("ram.total")))][:6]
@@ -548,11 +614,11 @@ Files and pictures are saved on the machine. A picture with a caption is read an
             out.insert(1, {"title": t("Đã dùng mỗi giờ", "Used per hour") if f == "%H" else t("Đã dùng mỗi ngày", "Used per day"), "note": t("tổng ", "total ") + self.sz(sum((x[1] or 0) + (x[2] or 0) for x in z["rows"])), "unit": "B", "kind": "bar", "names": [t("nhận", "received"), t("gửi", "sent")], "bars": [(time.strftime(f, local(x[0])), [x[1] or 0, x[2] or 0]) for x in z["rows"]]})
         return {"net": t("Mạng", "Network"), "pc": t("Máy khác", "Other machines")}.get(what, t("Máy này", "This machine")), out
     def chart(self, v, mid):
-        what, _, span = (v or "host:24h").partition(":"); what = what if what in ("host", "net", "token", "pc") else "host"; span = span if span in [x[0] for x in self.SPAN] else "24h"
+        what, _, span = (v or "host:24h").partition(":"); what = what if what in ("host", "net", "token", "pc", *(["cf"] if self.clouds else [])) else "host"; span = span if span in [x[0] for x in self.SPAN] else "24h"
         if not pics.ready(): return self.show("chart")
         title, panels = self.charts(what, span); now = time.time(); name = next(self.t(a, b) for k, a, b in self.SPAN if k == span) if what != "token" or span == "30d" else self.t("7 ngày", "7 days")
         png = pics.draw(title, self.t(f"{name} qua, tới {clock(now)}", f"the last {name}, until {clock(now)}"), panels, self.lang); dot = lambda on, l: ("● " if on else "") + l
-        rows = [[(dot(k == what, self.t(a, b)), f"c:{k}:{span}") for k, a, b in (("host", "Máy", "Machine"), ("net", "Mạng", "Network"), ("token", "Token", "Tokens"), ("pc", "Máy khác", "Others"))], [(dot(k == span, self.t(a, b)), f"c:{what}:{k}") for k, a, b in self.SPAN if what != "token" or k in ("7d", "30d")], [("🏠 Menu", "n:home")]]
+        rows = [[(dot(k == what, self.t(a, b)), f"c:{k}:{span}") for k, a, b in (("host", "Máy", "Machine"), ("net", "Mạng", "Network"), ("token", "Token", "Tokens"), ("pc", "Máy khác", "Others"), *((("cf", "Cloudflare", "Cloudflare"),) if self.clouds else ()))], [(dot(k == span, self.t(a, b)), f"c:{what}:{k}") for k, a, b in self.SPAN if what != "token" or k in ("7d", "30d")], [("🏠 Menu", "n:home")]]
         if mid:
             try: return self.tg("editMessageMedia", _wait=60, files={"pic": ("chart.png", png)}, chat_id=self.owner, message_id=mid, media={"type": "photo", "media": "attach://pic"}, reply_markup=self.kb(rows))
             except TgError as e:
@@ -616,6 +682,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if w == "usage": r = self.get("/api/bots", span="7d"); return j({k: r[k] for k in ("today", "days", "models", "who", "folders", "plans")})
         if w == "devices": return j(self.state()[0].get("devices"))
         if w == "portal": return j(self.get("/api/portal"))
+        if w == "cloudflare": return j([{"account": n, "24 giờ": c.usage(a["id"], time.time() - DAY), "workers": c.workers(a["id"]), "d1": c.databases(a["id"])} for n, c, a in self.cf_accounts()]) if self.clouds else "chưa nối tài khoản Cloudflare nào"
         return j({"notes": self.book.q("SELECT t,body FROM notes ORDER BY id DESC LIMIT 200"), "reminders": self.book.q("SELECT at,body,daily FROM reminders WHERE state='waiting' ORDER BY at")})
     def find(self, kind, name):
         """The name a person or the model used -> what NoosHome calls it."""
@@ -653,6 +720,10 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         day = time.strftime("%Y-%m-%d", local(now if evening else now - DAY)); x = next((x for x in r["days"] if x["day"] == day), None); p = [f"{E(p['name'])} {self.t('còn', 'left')} {short(p['left'])}" + (f", {self.ago(p['ends'] - now)}" if p.get("ends") else "") for p in r["plans"] if p.get("left") is not None]
         if x or p: o.append("🪙 " + " · ".join([*([f"{name}: {short(cost(x))} token, {x['n']} {self.t('lượt', 'calls')}"] if x else []), *p]))
         us = self.units(d); off = [b["name"] for b in r["bots"] if (us.get(b["unit"]) or {}).get("state") != "active"]; o.append("🤖 " + (self.t("Không chạy: ", "Not running: ") + E(", ".join(off)) if off else self.t(f"Cả {len(r['bots'])} bot đang chạy", f"All {len(r['bots'])} bots are running")))
+        if self.clouds:
+            try:
+                a = midnight(now) - (0 if evening else DAY); b = a + DAY; u = [v for _, c, x in self.cf_accounts() for k, v in c.usage(x["id"], a, hourly=True).items() if k and k < b]; o.append(f"☁️ {name}: " + self.t(f"{short(sum(x['requests'] for x in u))} lượt, {sum(x['errors'] for x in u)} lỗi", f"{short(sum(x['requests'] for x in u))} requests, {sum(x['errors'] for x in u)} errors"))
+            except Refused as x: o.append("☁️ " + E(self.p(str(x))))
         m = d.get("meta") or {}; b = (m.get("backups") or [None])[0]; late = [w["name"] for w in m.get("watch") or [] if w["late"]]
         if b: o.append("💾 " + (self.t("Backup ổn, lúc ", "Backup fine, at ") if b["ok"] else self.t("Backup LỖI lúc ", "Backup FAILED at ")) + clock(b["t"], now) + (self.t(". Quá hạn: ", ". Overdue: ") + E(", ".join(late)) if late else ""))
         up = (d.get("units") or {}).get("updates") or {}
@@ -692,7 +763,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         n = 0
         while not self.stop.wait(5):
             n += 1
-            for f in (self.sessions, self.due, *([self.daily] if n % 4 == 1 else [])):
+            for f in (self.sessions, self.due, self.cf_watch, *([self.daily] if n % 4 == 1 else [])):
                 try: f()
                 except (TgError, Refused) as e: print("bot", f.__name__, type(e).__name__, self.p(str(e))[:120], file=sys.stderr)
                 except Exception as e: print("bot", f.__name__, type(e).__name__, file=sys.stderr)
@@ -714,7 +785,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if self.agent.busy(): self.agent.stop()
         self.pool.shutdown(wait=True, cancel_futures=True); self.book.close()
 
-COMMANDS = [("menu", "Mở bảng nút"), ("mang", "Mạng và băng thông"), ("bieudo", "Biểu đồ máy, mạng, token"), ("lam", "Giao việc cho agent trên máy"), ("dotoc", "Đo tốc độ Internet"), ("claude", "Các phiên Claude"), ("bot", "Các bot khác"), ("hatang", "Container, dịch vụ, Portal"), ("tuxa", "RustDesk, Sunshine, WARP"), ("may", "Âm lượng, đèn, màn hình"), ("windows", "Máy khác"), ("ghi", "Lưu một ghi chú"), ("nhac", "Đặt nhắc việc"), ("luu", "Ghi chú, nhắc việc, file"), ("suco", "Sự cố"), ("bantin", "Bản tin ngay bây giờ"), ("nguon", "Tắt, khởi động lại máy"), ("baodong", "Bot báo gì cho bạn"), ("moi", "Cuộc trò chuyện mới"), ("help", "Cách dùng")]
+COMMANDS = [("menu", "Mở bảng nút"), ("mang", "Mạng và băng thông"), ("bieudo", "Biểu đồ máy, mạng, token"), ("lam", "Giao việc cho agent trên máy"), ("dotoc", "Đo tốc độ Internet"), ("claude", "Các phiên Claude"), ("bot", "Các bot khác"), ("hatang", "Container, dịch vụ, Portal"), ("cloudflare", "Worker, lượt truy cập, lỗi"), ("tuxa", "RustDesk, Sunshine, WARP"), ("may", "Âm lượng, đèn, màn hình"), ("windows", "Máy khác"), ("ghi", "Lưu một ghi chú"), ("nhac", "Đặt nhắc việc"), ("luu", "Ghi chú, nhắc việc, file"), ("suco", "Sự cố"), ("bantin", "Bản tin ngay bây giờ"), ("nguon", "Tắt, khởi động lại máy"), ("baodong", "Bot báo gì cho bạn"), ("moi", "Cuộc trò chuyện mới"), ("help", "Cách dùng")]
 def profile(tg, photo=None):
     """Name list, description and picture of the bot. Run once from the command line."""
     tg("setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS]); tg("setMyShortDescription", short_description="Xem và điều khiển máy nhà qua NoosHome. Bot riêng, chỉ trả lời chủ của nó."); tg("setMyDescription", description="NoosHome trong Telegram: số đo của máy, băng thông, phiên Claude, các bot khác, nhắc việc, bản tin mỗi ngày và chatbot.\n\nĐây là bot riêng, chỉ trả lời chủ của nó.\ngithub.com/Noosforge-Laboratory/nooshome")

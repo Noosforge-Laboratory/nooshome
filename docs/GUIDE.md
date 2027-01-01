@@ -106,6 +106,13 @@ Câu hỏi được gửi kèm số đo hiện tại của máy, tên container,
 - Agent đọc được file và vào được web, nên một trang web xấu có thể tìm cách lừa nó. Hãy đọc kỹ phần nó xin làm trước khi bấm.
 - Nó dùng hạn mức gói Claude của bạn, mỗi lần một việc, tối đa 10 phút khi đọc và 30 phút khi làm.
 
+**Cloudflare.** Mỗi tài khoản cần một token riêng, không dùng chung đăng nhập của `wrangler` vì quyền đó quá rộng.
+```bash
+./nooshome.sh cloudflare link            # in ra địa chỉ tạo token, các quyền cần thiết đã được chọn sẵn
+./nooshome.sh cloudflare add my-lab      # dán token rồi Enter. Gỡ: cloudflare remove my-lab
+```
+Bot hiện Worker, lượt truy cập, lỗi, các lần đưa lên và dung lượng D1. Quay về bản cũ phải bấm xác nhận, và chỉ đổi code, không đổi dữ liệu. Bot không đưa code mới lên. Token loại đầu sửa được Worker nên hãy giữ như mật khẩu; chỉ cần xem thì dùng loại thứ hai. Gói trả phí không có giới hạn 100.000 lượt mỗi ngày: đặt `"cloudflare": {"daily_requests": 0}`.
+
 File gửi cho bot nằm ở `~/NoosHome-inbox` (tối đa 20 MB mỗi file). Ghi chú và nhắc việc nằm trong backup, file thì không.
 
 ## Máy khác

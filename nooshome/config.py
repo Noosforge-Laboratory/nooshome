@@ -23,6 +23,7 @@ DEFAULTS = {
     "status": {"enabled": False, "title": ""},     # /status: a read-only page that needs no sign-in and shows chosen services only
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
     "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine
+    "cloudflare": {"names": [], "daily_requests": 100000},
     "bot": {"enabled": False, "lang": "vi", "digest": ["07:30", "21:00"], "agent": {"enabled": False, "command": "~/.local/bin/claude", "model": "sonnet", "folder": "~", "minutes": 10, "act_minutes": 30, "memory_mb": 1500, "deny": []}, "busy_seconds": 120, "inbox": "~/NoosHome-inbox",     # the Telegram bot; it talks to notify.telegram.chat only
             "chat": {"url": "https://api.anthropic.com", "model": "claude-sonnet-5-6", "key_file": "", "daily_tokens": 300000, "min_per_call": 0, "search": False}},      # min_per_call: some gateways charge at least this much for every call
     "bots": [],                                    # {"unit","name","tokens":{"type":"sqlite"|"jsonl","path"}}; tokens is optional, see docs/GUIDE.md
