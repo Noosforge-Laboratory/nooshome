@@ -59,6 +59,7 @@
 | **Uptime** | Kiểm tra trang web (cả chữ phải có trong trang), cổng và DNS, có % trả lời trong 24 giờ, 7 và 30 ngày. Có trang trạng thái chỉ xem, mặc định tắt |
 | **AdGuard Home** | Số liệu, rule, tạm dừng, và 7 bước tìm "vì sao vẫn còn quảng cáo" |
 | **Cảnh báo** | Telegram, ntfy, Discord hoặc webhook, báo một tin khi hồi phục. Có lịch bảo trì hằng tuần để tắt tin |
+| **Bot Telegram** | Xem mọi thứ và bấm các nút đó ngay trên điện thoại. Có bản tin hai lần mỗi ngày, nhắc việc, ghi chú và chatbot chỉ đề xuất chứ không tự làm. Mặc định tắt |
 | **Terminal** | Shell trong trình duyệt, hoặc SSH sang máy đã lưu. Chỉ cho Owner, mặc định tắt |
 | **Portal** | Thành viên tổ chức GitHub của bạn xin đưa dự án lên chạy. Bạn duyệt một lần, app chạy tại đây trong container bị khóa. Mặc định tắt |
 
@@ -72,6 +73,7 @@ flowchart LR
   helper --> sys["Docker · systemd"]
   web -- "socket nội bộ" --> term["Terminal"]
   agent["Agent trên máy khác"] -- "HMAC · TLS :8789<br/>chỉ gửi số đo" --> web
+  tg["Telegram"] -- "bot tự gọi ra,<br/>không mở cổng" --- bot["Bot"] -- "socket nội bộ" --> web
   web --> alert["Telegram · webhook"]
 ```
 
@@ -81,6 +83,7 @@ flowchart LR
 | Trang web | Thư viện chuẩn của Python, cập nhật trực tiếp bằng server-sent events |
 | Helper | Phần duy nhất nói chuyện với Docker và systemd. Chỉ nhận một danh sách thao tác ngắn |
 | Terminal | Dịch vụ riêng, nên shell đang mở không mất khi khởi động lại trang web |
+| Bot Telegram | Dịch vụ riêng. Nó hỏi trang chính qua socket nội bộ, chỉ với một danh sách yêu cầu cố định |
 | Lưu trữ | SQLite trong thư mục cá nhân của bạn |
 | Agent | Một file Python. Gửi số đo có chữ ký, không nhận lệnh |
 

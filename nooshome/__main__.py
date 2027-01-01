@@ -1,17 +1,20 @@
 """Command line. Everything that widens access is done here, by someone with a shell, never in the browser."""
-import argparse, ipaddress, json, os, secrets, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
+import argparse, getpass, ipaddress, json, os, re, secrets, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
 from . import __version__, backup, helper, i18n
 from .actions import Actions
 from .auth import Auth
 from .config import Config, write_private
 from .db import Store
+def web_dir():
+    from .web import WEB
+    return WEB
 def out(s): print(i18n.pick(s) if isinstance(s, str) else s, flush=True)
 def store(cfg): return Store(os.path.join(cfg.dir, "nooshome.db"))
 def policy_file(cfg): return os.path.join(os.path.dirname(cfg.helper_socket), "policy.json")
 def policy(cfg):
     try:
         with open(policy_file(cfg)) as f: return json.load(f)
-    except FileNotFoundError: return {"containers": [], "units": [], "stacks": {}, "power": False}
+    except FileNotFoundError: return {"containers": [], "units": [], "stacks": {}, "power": False}      # "desk" is added when it is first used
 def app(cfg, demo=False):
     from . import web
     from .hub import Hub
@@ -43,6 +46,10 @@ def serve(cfg, port=None, demo=False):
         else: return
         servers.append(s); s.serve_forever()
     if n["enabled"] and not demo: a.lan_start()
+    door = None
+    if cfg["bot"]["enabled"] and not demo:
+        from . import gate
+        door = gate.serve(a); servers.append(door)
     a.hub.start(); threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
     if not demo: threads.append(threading.Thread(target=a.lan_keep, daemon=True))
     if g["enabled"] and not demo: threads.append(threading.Thread(target=agents, daemon=True))
@@ -59,10 +66,11 @@ def main():
     x = s.add_parser("demo", help="made-up data in a separate folder"); x.add_argument("--port", type=int, default=8786); x.add_argument("--keep", help="folder to keep the demo database in")
     s.add_parser("term", help="run the process that owns the terminals"); x = s.add_parser("terminal", help="a shell in the browser for the Owner, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("portal-run", help="run the process that builds and runs members' apps"); x = s.add_parser("portal", help="members' apps through a portal on the internet, off by default"); x.add_argument("state", choices=["enable", "disable", "key"], help="key: print the shared key, for a pipe into the portal's settings"); x.add_argument("--url")
+    s.add_parser("bot-run", help="run the Telegram bot"); x = s.add_parser("bot", help="Telegram bot, off by default"); x.add_argument("state", choices=["enable", "disable", "token", "profile"], help="token: read the bot's token from standard input; profile: set its commands, description and picture"); x.add_argument("--chat", help="your own Telegram id; the bot answers nobody else")
     x = s.add_parser("noospire", help="extra page about NoosPire containers, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("helper", help="run the helper that may use Docker"); s.add_parser("setup-code", help="one-time code for the first Owner"); s.add_parser("backup"); s.add_parser("check", help="read-only look at this machine"); s.add_parser("cost", help="storage used per day")
     x = s.add_parser("verify"); x.add_argument("file"); x = s.add_parser("restore"); x.add_argument("file"); x.add_argument("folder")
-    for c in ("allow", "deny"): x = s.add_parser(c, help="edit the helper's allow list"); x.add_argument("kind", choices=["container", "unit", "stack", "power"]); x.add_argument("name", nargs="?", default=""); x.add_argument("--file")
+    for c in ("allow", "deny"): x = s.add_parser(c, help="edit the helper's allow list"); x.add_argument("kind", choices=["container", "unit", "stack", "power", "desk"]); x.add_argument("name", nargs="?", default=""); x.add_argument("--file")
     for c, d in (("lan", 8788), ("agents", 8789)): x = s.add_parser(c, help="network port, off by default"); x.add_argument("state", choices=["enable", "disable"]); x.add_argument("--address"); x.add_argument("--port", type=int, default=d); x.add_argument("--allow", action="append", default=[])
     x = s.add_parser("host-name", help="allow one more host name, such as a VPN name"); x.add_argument("name"); x = s.add_parser("reset-password"); x.add_argument("name")
     x = s.add_parser("watch-backup"); x.add_argument("name"); x.add_argument("path"); x.add_argument("--hours", type=float, default=48); x.add_argument("--min-bytes", type=int, default=1024)
@@ -114,6 +122,30 @@ def main():
             try: portal.Runner(cfg).stop_all()
             except (helper.Refused, portal.Later) as e: out(str(e)); r = r or 1
         out(("on" if a.state == "enable" else "off") + "\nKhởi động lại NoosHome để áp dụng. / Restart NoosHome to apply."); sys.exit(r)
+    elif a.cmd == "bot-run":
+        from . import bot
+        if not cfg["bot"]["enabled"] or not cfg.secret("telegram_token") or not cfg["notify"]["telegram"]["chat"]: sys.exit("the bot is off: nooshome bot token, then nooshome bot enable --chat ID")
+        os.umask(0o077); b = bot.Bot(cfg); done = threading.Event()
+        for g in (signal.SIGTERM, signal.SIGINT): signal.signal(g, lambda *_: done.set())
+        b.start(); out("bot: on"); done.wait(); b.close(); os._exit(0)      # a long poll may still be waiting for an answer
+    elif a.cmd == "bot":
+        from . import bot
+        if a.state == "token":
+            k = (getpass.getpass("Token: ") if sys.stdin.isatty() else sys.stdin.readline()).strip()
+            if not re.fullmatch(r"\d{6,12}:[\w-]{30,}", k): sys.exit("this does not look like a bot token")
+            try: me = bot.Telegram(k)("getMe")
+            except bot.TgError as e: sys.exit(f"Telegram: {e}")
+            cfg.set_secret("telegram_token", k); cfg.update({"notify": {"telegram": {"token_file": ""}}}); return out(f"@{me['username']}")
+        if a.state == "profile":
+            try: bot.profile(bot.Telegram(cfg.secret("telegram_token")), os.path.join(web_dir(), "bot-avatar.jpg")); return out("ok")
+            except bot.TgError as e: sys.exit(f"Telegram: {e}")
+        unit = lambda *v: subprocess.run(["systemctl", "--user", *v, "nooshome-bot"]).returncode
+        if a.state == "enable":
+            if a.chat and not a.chat.isdigit(): sys.exit("--chat is a number: your own Telegram id")
+            if not cfg.secret("telegram_token") or not (a.chat or cfg["notify"]["telegram"]["chat"]): sys.exit("first: nooshome bot token; then: nooshome bot enable --chat ID")
+            cfg.update({"bot": {"enabled": True}, "notify": {"telegram": {"enabled": True, **({"chat": a.chat} if a.chat else {})}}}); r = unit("enable", "--now")
+        else: cfg.update({"bot": {"enabled": False}}); r = unit("disable", "--now")
+        out(("on" if a.state == "enable" else "off") + "\nKhởi động lại NoosHome để áp dụng. / Restart NoosHome to apply."); sys.exit(r)
     elif a.cmd == "noospire": cfg.update({"noospire": a.state == "enable"}); out("Khởi động lại NoosHome để áp dụng. / Restart NoosHome to apply.")
     elif a.cmd == "terminal":
         on = a.state == "enable"; cfg.update({"terminal": {"enabled": on}}); r = subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "nooshome-term"]).returncode
@@ -127,6 +159,15 @@ def main():
         elif a.kind == "stack":
             if on and not (a.file and os.path.isabs(a.file) and os.path.isfile(a.file)): sys.exit("--file needs the full path of a Compose file")
             q["stacks"].update({a.name: {"file": a.file}}) if on else q["stacks"].pop(a.name, None)
+        elif a.kind == "desk":
+            d = q.setdefault("desk", {})
+            if not on: d.pop(a.name, None)
+            elif a.file:
+                with open(a.file) as f: d[a.name] = json.load(f)
+                try: [helper.argv(v["run"]) for v in d[a.name]["do"].values()]
+                except (helper.Refused, KeyError, TypeError, AttributeError): sys.exit('the file must look like {"name": "...", "do": {"on": {"name": "...", "run": ["program", "argument"]}}}')
+            elif a.name in helper.DESK: d[a.name] = True
+            else: sys.exit(f"--file is needed; built in: {', '.join(helper.DESK)}")
         else: k = a.kind + "s"; q[k] = sorted(set(q[k]) | {a.name}) if on else [n for n in q[k] if n != a.name]
         os.makedirs(os.path.dirname(policy_file(cfg)), mode=0o700, exist_ok=True); write_private(policy_file(cfg), json.dumps(q, indent=1)); out(json.dumps(q, ensure_ascii=False))
     elif a.cmd in ("lan", "agents"):
@@ -142,7 +183,6 @@ def main():
         cfg.update({a.cmd: {"enabled": True, "address": str(ip), "port": a.port, **({"allow": nets} if a.cmd == "lan" else {})}}); out(f"https://{ip}:{a.port}  SHA-256 {fingerprint(crt)}\nKhởi động lại NoosHome để áp dụng. / Restart NoosHome to apply.")
     elif a.cmd == "host-name": cfg.update({"hosts": sorted({*cfg["hosts"], a.name.lower()})}); out(json.dumps(cfg["hosts"]))
     elif a.cmd == "reset-password":
-        import getpass
         from .auth import hash_password
         pw = getpass.getpass("New password: "); db = store(cfg)
         if len(pw) < 10: sys.exit("10+")

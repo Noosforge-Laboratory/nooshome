@@ -8,6 +8,15 @@ from .i18n import L
 from .redact import redact
 
 VERBS = ("start", "stop", "restart")
+SINK = "@DEFAULT_AUDIO_SINK@"; NIGHT = ["org.gnome.settings-daemon.plugins.color", "night-light-enabled"]
+DESK = {     # switches that need no setting up. Others are written in the policy file, each with its own fixed command
+    "volume": {"name": L("Âm lượng", "Volume"), "state": ["wpctl", "get-volume", SINK], "do": {"down": {"name": "− 10 %", "run": ["wpctl", "set-volume", SINK, "10%-"]}, "up": {"name": "+ 10 %", "run": ["wpctl", "set-volume", "-l", "1", SINK, "10%+"]}, "mute": {"name": L("Tắt/mở tiếng", "Mute on/off"), "run": ["wpctl", "set-mute", SINK, "toggle"]}}},
+    "night": {"name": "Night Light", "state": ["gsettings", "get", *NIGHT], "do": {"on": {"name": L("Bật", "On"), "run": ["gsettings", "set", *NIGHT, "true"]}, "off": {"name": L("Tắt", "Off"), "run": ["gsettings", "set", *NIGHT, "false"]}}},
+    "screen": {"name": L("Màn hình", "Screen"), "do": {"lock": {"name": L("Khoá", "Lock"), "run": ["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver", "--object-path", "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.Lock"]}}},
+}
+def argv(v):
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v): raise Refused(L("Lệnh trong file chính sách không đúng", "Bad command in the policy file"))
+    return [os.path.expanduser(x) if x.startswith("~/") else x for x in v]
 class Refused(Exception): pass
 
 class DockerHTTP(http.client.HTTPConnection):
@@ -52,7 +61,7 @@ class Helper:
     def _exec(args, timeout=60):
         r = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL); return r.returncode, r.stdout, r.stderr
     def policy(self):
-        p = {"containers": [], "units": [], "stacks": {}, "power": False, "web_uids": [os.getuid()]}
+        p = {"containers": [], "units": [], "stacks": {}, "power": False, "desk": {}, "web_uids": [os.getuid()]}
         try:
             with open(self.policy_path) as f: p.update(json.load(f))
         except FileNotFoundError: pass
@@ -176,6 +185,7 @@ class Helper:
             if kind == "container": self.docker("POST", f"/containers/{target}/{verb}" + ("?t=20" if verb != "start" else ""), timeout=60)
             else:
                 c, o, e = self.exec(["systemctl", *(["--user"] if a.get("scope", "user") == "user" else []), "--no-ask-password", verb, target], 60)
+                if c and re.search(r"(?i)authentication|access denied|not permitted", e): raise Refused(L("Máy chưa cấp quyền này cho bạn. Chạy một lần: sudo bash deploy/bot-rights.sh", "This right has not been given yet. Run once: sudo bash deploy/bot-rights.sh"))
                 if c: raise Refused(redact(e)[:200] or f"systemctl: {c}")
             return self._state(kind, target, a.get("scope", "user"))
     # ---- stacks the owner registered on the command line
@@ -214,8 +224,35 @@ class Helper:
         if not self.policy()["power"]: raise Refused(L("Tắt và khởi động lại máy đang bị khóa", "Shutdown and reboot are locked"))
         if a.get("verb") not in ("reboot", "poweroff"): raise Refused(L("Thao tác không được hỗ trợ", "Unsupported action"))
         self._claim(a); c, _, e = self.exec(["systemctl", "--no-ask-password", a["verb"]], 20)
+        if c and re.search(r"(?i)authentication|access denied|not permitted", e): raise Refused(L("Máy chưa cấp quyền này cho bạn. Chạy một lần: sudo bash deploy/bot-rights.sh", "This right has not been given yet. Run once: sudo bash deploy/bot-rights.sh"))
         if c: raise Refused(redact(e)[:200])
         return {"ok": True}
+    # ---- the desk: sound, lights and other switches. Nothing from the request becomes part of a command
+    def _desk(self):
+        out = {}
+        for k, v in (self.policy()["desk"] or {}).items():
+            d = DESK.get(k) if v is True else v
+            if isinstance(d, dict) and isinstance(d.get("do"), dict): out[k] = d
+        return out
+    def _desk_state(self, d):
+        if not d.get("state"): return ""
+        try: c, o, e = self.exec(argv(d["state"]), 4)
+        except (OSError, subprocess.SubprocessError, Refused): return "?"
+        t = (redact(o).strip().splitlines() or [""])[0][:80]; m = re.fullmatch(r"Volume: ([\d.]+)( \[MUTED\])?", t)
+        if m: n = round(float(m[1]) * 100); return L(f"{n} %, đang tắt tiếng", f"{n} %, muted") if m[2] else f"{n} %"
+        return {"true": L("Bật", "On"), "false": L("Tắt", "Off"), "active": L("Bật", "On"), "inactive": L("Tắt", "Off"), "": "?"}.get(t, t)
+    def op_desk_list(self, a):
+        return [{"id": k, "group": str(d.get("group") or ""), "name": str(d.get("name") or k)[:60], "state": self._desk_state(d), "verbs": [{"id": v, "name": str(x.get("name") or v)[:40], "ask": bool(x.get("ask"))} for v, x in d["do"].items()]} for k, d in self._desk().items()]
+    def op_desk(self, a):
+        with self.lock:
+            d = self._desk().get(str(a.get("target"))); v = d["do"].get(str(a.get("verb"))) if d else None
+            if not v: raise Refused(L("Thao tác này không có trong danh sách cho phép", "This is not on the allow list"))
+            run = argv(v.get("run")); self._claim(a)
+            try: c, o, e = self.exec(run, 30)
+            except FileNotFoundError: raise Refused(L(f"Máy chưa có {os.path.basename(run[0])}", f"{os.path.basename(run[0])} is not installed"))
+            except subprocess.TimeoutExpired: raise Refused(L("Lệnh chạy quá lâu", "The command took too long"))
+            if c: raise Refused(redact((e or o).strip())[-200:] or f"exit {c}")
+            return {"state": self._desk_state(d), "out": (redact(o).strip().splitlines() or [""])[0][:200]}
     def handle(self, req):
         f = getattr(self, "op_" + str(req.get("op", "")), None) if re.fullmatch(r"[a-z_]{2,20}", str(req.get("op", ""))) else None
         if not f: return {"error": L("Lệnh không có trong danh sách", "Operation not on the list")}

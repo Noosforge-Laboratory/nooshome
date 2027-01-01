@@ -59,6 +59,7 @@ Real screenshots of the demo mode, which uses made-up data.
 | **Uptime** | Checks web pages (also for a text they must contain), ports and DNS, with uptime over 24 hours, 7 and 30 days. An optional read-only status page. Off by default |
 | **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
 | **Alerts** | Telegram, ntfy, Discord or webhook, with one message when things recover. Weekly maintenance times keep it quiet |
+| **Telegram bot** | Look at everything and press the same buttons from your phone. Digest twice a day, reminders, notes and a chatbot that can suggest a change but never make one. Off by default |
 | **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |
 | **Portal** | Members of your GitHub organisation ask to put a project online. You approve it once, and it runs here in a locked container. Off by default |
 
@@ -72,6 +73,7 @@ flowchart LR
   helper --> sys["Docker · systemd"]
   web -- "local socket" --> term["Terminal"]
   agent["Agent on another machine"] -- "HMAC · TLS :8789<br/>measurements only" --> web
+  tg["Telegram"] -- "bot calls out,<br/>no open port" --- bot["Bot"] -- "local socket" --> web
   web --> alert["Telegram · webhook"]
 ```
 
@@ -81,6 +83,7 @@ flowchart LR
 | Web console | Python standard library, live updates over server-sent events |
 | Helper | The only part that talks to Docker and systemd. It accepts a short list of operations |
 | Terminal | A separate service, so open shells survive a restart of the console |
+| Telegram bot | A separate service. It reaches the console through a local socket with a fixed list of requests |
 | Storage | SQLite in your home folder |
 | Agent | One Python file. It sends signed measurements and takes no commands |
 
