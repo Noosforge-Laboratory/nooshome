@@ -16,6 +16,8 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Disk health (SMART): temperature, wear and unreadable parts of every disk, with an alert. Needs one small root job, `sudo bash deploy/measure-disks.sh`.
 
 - Telegram bot, off by default: menus with buttons for the machine, network, Claude sessions, other bots, containers, services, portal, remote access and power. It also has a digest twice a day, notes, reminders, a file inbox, an internet speed test and a chatbot. It answers one Telegram account only, and every change goes through the same preview as on the web. See the [Guide](docs/GUIDE.md).
+- The Telegram bot sends charts as pictures, in the same style as the web page: machine, network, tokens and other machines, from one hour to 30 days. Needs `python3-pil`; without it the charts are text.
+- Optional agent for the Telegram bot: a message can start Claude Code on this machine. It reads and searches right away, and changes something only after the Owner presses a button. Off by default, `nooshome bot agent-on`.
 - Switches for this desk (volume, night light, screen lock) and for your own fixed commands, run by the helper from a closed list.
 - Quiet hours for alerts: at night only serious incidents are sent, the rest waits until morning.
 - Alerts when a bot is not running, and when a token plan is almost used up or ends soon.

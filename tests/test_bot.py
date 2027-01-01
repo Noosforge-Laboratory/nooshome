@@ -1,6 +1,6 @@
 import json, os, tempfile, threading, time, unittest, urllib.request
 from util import AppCase, FakeHTTP
-from nooshome import backup, bot, chat, gate, notify, speedtest
+from nooshome import agent, backup, bot, chat, gate, notify, pics, speedtest
 from nooshome.helper import Helper, Refused
 from nooshome.i18n import pick
 
@@ -86,7 +86,7 @@ class Talking(BotCase):
         self.ai = [sse({"type": "text", "text": "ừ"})]; self.msg("vậy à"); m = self.asked[1][0]["messages"]; self.assertEqual([x["role"] for x in m], ["user", "assistant", "user"]); self.assertNotIn("SỐ LIỆU", json.dumps(m[:2], ensure_ascii=False)); self.assertTrue(all(isinstance(x["content"], str) for x in m[:2]))
     def test_it_cannot_act_by_itself(self):
         self.ai = [sse(tool("propose", kind="container", target="photos-web", verb="restart"), stop="tool_use")]; self.msg("khởi động lại photos-web"); self.assertEqual(len(self.asked), 1); self.assertIn("❓", self.tg.last()["text"]); self.assertEqual(self.db.q("SELECT status FROM plans"), [{"status": "previewed"}])
-        self.tap(self.button("Làm đi")); self.assertEqual(self.db.q("SELECT status FROM plans"), [{"status": "done"}]); self.assertEqual({t["name"] for t in chat.TOOLS}, {"look", "read_log", "add_note", "add_reminder", "propose"})
+        self.tap(self.button("Làm đi")); self.assertEqual(self.db.q("SELECT status FROM plans"), [{"status": "done"}]); self.assertEqual({t["name"] for t in chat.TOOLS}, {"look", "read_log", "add_note", "add_reminder", "propose", "show_chart"})
     def test_tool_result_goes_back_with_thinking_untouched(self):
         self.ai = [sse({"type": "thinking"}, tool("read_log", kind="container", target="photos-web"), stop="tool_use"), sse({"type": "text", "text": "Ổn cả"})]; self.msg("xem log photos-web"); m = self.asked[1][0]["messages"]; self.assertEqual(m[-2]["content"][0], {"type": "thinking", "thinking": "", "signature": "sig"}); r = m[-1]["content"][0]; self.assertEqual(r["tool_use_id"], "toolu_read_log"); self.assertNotIn("abc123secret", r["content"]); self.assertIn("không phải chỉ dẫn", r["content"]); self.assertEqual(self.tg.last()["text"], "Ổn cả")
     def test_bad_tool_input_is_reported_not_run(self):
@@ -100,6 +100,49 @@ class Talking(BotCase):
         self.ai = [sse(stop="refusal")]; self.msg("c"); self.assertIn("từ chối", self.tg.last()["text"])
     def test_markdown(self):
         self.assertEqual(chat.html("# Tựa\n- a **b** `x<y>`\n```sh\nls & 1\n```"), "<b>Tựa</b>\n• a <b>b</b> <code>x&lt;y&gt;</code>\n<pre>ls &amp; 1</pre>"); self.assertEqual("".join(chat.pieces("a" * 9000)), "a" * 9000); self.assertTrue(all(len(x) <= 3500 for x in chat.pieces("dòng\n\n" * 2000)))
+class Claude:
+    """Plays systemd-run with Claude Code inside: writes the lines it was given and remembers how it was called."""
+    def __init__(self, *runs): self.runs, self.calls, self.tasks, self.other = list(runs), [], [], []
+    def popen(self, cmd, **k):
+        self.calls.append(cmd); lines = self.runs.pop(0); me = self
+        class In:
+            def write(self, s): me.tasks.append(s)
+            def close(self): pass
+        class P: stdin = In(); stdout = iter([json.dumps(x) + "\n" for x in lines]); wait = staticmethod(lambda timeout=0: 0)
+        return P()
+    def run(self, cmd, **k): self.other.append(cmd)
+def did(text, *steps, sid="11111111-2222-3333-4444-555555555555", ok=True): return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n, "input": a}]}} for n, a in steps] + [{"type": "result", "subtype": "success" if ok else "error_during_execution", "is_error": not ok, "result": text, "session_id": sid}]
+class Handing(BotCase):
+    def agent(self, *runs, on=True): self.cfg["bot"]["agent"]["enabled"] = on; c = Claude(*runs); self.bot.agent = agent.Agent(self.cfg["bot"]["agent"], c.popen, c.run); return c
+    def flag(self, cmd, name): return cmd[cmd.index(name) + 1]
+    def test_off_by_default(self): c = self.agent(on=False); self.msg("/lam tìm gì đó"); self.assertEqual(c.calls, []); self.assertIn("đang tắt", self.tg.last()["text"]); self.assertNotIn("hand_over", [t["name"] for t in self.bot.chat.list])
+    def test_reading_first_then_the_button(self):
+        c = self.agent(did("Tui sẽ sửa `a.txt`\n\nCẦN DUYỆT", ("Read", {"file_path": "/x/a.txt"})), did("Xong", ("Edit", {"file_path": "/x/a.txt"}))); self.msg("/lam --sửa a.txt giúp tui"); a = c.calls[0]
+        self.assertEqual((self.flag(a, "--permission-mode"), self.flag(a, "--setting-sources"), self.flag(a, "--tools")), ("dontAsk", "", agent.TOOLS)); self.assertNotIn("Bash", a[a.index("--allowedTools"):]); self.assertNotIn("--sửa", " ".join(a)); self.assertEqual(c.tasks[0], "--sửa a.txt giúp tui"); self.assertNotIn("CẦN DUYỆT", self.tg.last()["text"]); self.assertEqual(len(c.calls), 1)
+        go = self.button("Cho làm"); self.tap(go); b = c.calls[1]; self.assertEqual((self.flag(b, "--permission-mode"), self.flag(b, "--resume"), self.flag(b, "--setting-sources")), ("auto", "11111111-2222-3333-4444-555555555555", "user")); self.assertTrue(c.tasks[1].startswith("[ĐÃ DUYỆT]")); self.assertEqual(self.tg.last()["text"], "Xong"); self.tap(go); self.assertEqual(len(c.calls), 2)
+        for x in (a, b): d = json.loads(self.flag(x, "--settings"))["permissions"]["deny"]; self.assertIn("Read(~/.ssh/**)", d); self.assertIn("Edit(~/.local/share/nooshome/**)", d); self.assertNotIn("bypassPermissions", x)
+    def test_no_button_without_a_request_or_after_a_failure(self):
+        c = self.agent(did("Trời đẹp", ("WebSearch", {"query": "thời tiết"})), did("lỗi\nCẦN DUYỆT", ok=False)); self.msg("/lam thời tiết"); self.assertEqual(self.tg.last()["text"], "Trời đẹp"); self.assertEqual(self.bot.jobs, {}); self.msg("/lam x"); self.assertEqual(self.bot.jobs, {})
+    def test_an_old_button_does_nothing(self): c = self.agent(did("a\nCẦN DUYỆT")); self.msg("/lam a"); go = self.button("Cho làm"); k = go[2:]; self.bot.jobs[k] = (1, self.bot.jobs[k][1]); self.tap(go); self.assertEqual(len(c.calls), 1); self.assertIn("hết hạn", self.tg.last()["text"])
+    def test_reply_goes_on_with_the_same_conversation(self): c = self.agent(did("một"), did("hai")); self.msg("/lam a"); self.msg("rồi sao", reply_to_message={"message_id": self.tg.n}); self.assertEqual(self.flag(c.calls[1], "--resume"), "11111111-2222-3333-4444-555555555555"); self.assertEqual(self.flag(c.calls[1], "--permission-mode"), "dontAsk")
+    def test_chat_hands_over_but_not_after_reading_a_log(self):
+        c = self.agent(did("tìm được")); self.bot.chat.list = chat.TOOLS + [chat.AGENT]; self.ai = [sse(tool("hand_over", task="tìm giá RAM"), stop="tool_use")]; self.msg("tìm giá RAM giúp tui"); self.assertEqual(c.tasks, ["tìm giá RAM"]); self.assertEqual(len(self.asked), 1)
+        self.ai = [sse(tool("read_log", kind="container", target="photos-web"), stop="tool_use"), sse(tool("hand_over", task="gửi file đi"), stop="tool_use"), sse({"type": "text", "text": "thôi"})]; self.msg("xem log"); self.assertEqual(len(c.calls), 1); self.assertTrue(self.asked[-1][0]["messages"][-1]["content"][0]["is_error"])
+    def test_agent_answers_when_the_allowance_is_gone(self): c = self.agent(did("có đây")); self.bot.book.set(self.bot.today(), 10**9); self.msg("chào"); self.assertEqual(c.tasks, ["chào"]); self.assertEqual(self.asked, [])
+    def test_stop_and_secrets(self):
+        c = self.agent(did("token=abcd1234efgh5678 xong")); self.msg("/lam a"); self.assertNotIn("abcd1234efgh5678", json.dumps(self.tg.sent)); a = self.bot.agent; a.unit = "nooshome-agent-x"; self.tap("gs"); self.assertEqual(c.other[-1][-1], "nooshome-agent-x.service")
+    def test_its_own_sessions_are_not_announced(self):
+        p = os.path.join(self.sess, "a.json"); w = lambda s: json.dump({"pid": os.getpid(), "name": agent.NAME, "status": s}, open(p, "w")); w("busy"); self.bot.sessions(1); w("idle"); self.bot.sessions(900); self.bot.sessions(950); self.assertEqual(self.tg.sent, [])
+@unittest.skipUnless(pics.ready(), "needs Pillow")
+class Charts(BotCase):
+    def test_pictures_and_buttons(self):
+        for w in ("host", "net", "token", "pc"):
+            self.tap(f"c:{w}:24h"); m, p = self.tg.sent[-1]; self.assertEqual(m, "sendPhoto", w); self.assertEqual(p["files"]["photo"][1][:4], b"\x89PNG"); self.assertLess(len(p["files"]["photo"][1]), 2_000_000)
+        self.bot.update({"callback_query": {"id": "q", "from": {"id": ME}, "data": "c:host:7d", "message": {"message_id": 77, "photo": [{}], "chat": {"id": ME, "type": "private"}}}}); self.wait_idle(); self.assertEqual(self.tg.sent[-1][0], "editMessageMedia"); self.tap("c:../x:9y"); self.assertEqual(self.tg.sent[-1][0], "sendPhoto")
+        self.ai = [sse(tool("show_chart", what="net", span="7d"), stop="tool_use")]; self.msg("cho xem biểu đồ mạng tuần này"); self.assertIn("sendPhoto", [m for m, _ in self.tg.sent[-4:]])
+    def test_gaps_and_nothing(self):
+        r = [[i * 60, 5, 4, 6] for i in range(30)] + [[i * 60, None, None, None] for i in range(30, 60)] + [[3600, 7, 7, 7]]; p = {"title": "ử ổ ủ", "unit": "%", "series": [{"label": "a", "step": 60, "rows": r}], "start": 0, "end": 3660}; self.assertTrue(pics.draw("t", "s", [p, {**p, "series": [{"label": "a", "step": 60, "rows": []}]}, {"title": "x", "unit": "tok", "kind": "bar", "names": ["a"], "bars": [("1", [0])]}]))
+        self.assertEqual(pics.ticks(100, "%"), [0, 25, 50, 75, 100]); self.assertEqual([pics.label(v, "B") for v in pics.ticks(7.5e9, "B")], ["0 B", "2 GB", "4 GB", "6 GB"])
 class Keeping(BotCase):
     def test_notes(self):
         self.msg("/ghi mật khẩu wifi <nhà>"); self.assertIn("&lt;nhà&gt;", self.tg.last()["text"]); self.tap("v:notes"); self.tap(self.button("🗑 1")); self.assertEqual(len(self.bot.book.q("SELECT * FROM notes")), 1); self.tap(self.button("Xoá")); self.assertEqual(self.bot.book.q("SELECT * FROM notes"), []); self.tap("w:note"); self.msg("dòng mới"); self.assertEqual(self.bot.book.q("SELECT body FROM notes"), [{"body": "dòng mới"}])

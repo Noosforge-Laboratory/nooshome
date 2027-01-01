@@ -94,6 +94,18 @@ sudo bash deploy/bot-rights.sh              # RustDesk, WARP, AdGuard và nguồ
 ```
 Câu hỏi được gửi kèm số đo hiện tại của máy, tên container, dịch vụ và nhắc việc. Nhật ký chỉ gửi khi cần và đã che bí mật. Chatbot không tự chạy thao tác nào, nó chỉ đưa nút cho bạn bấm. Một số cổng trung gian tính mức tối thiểu cho mỗi lượt gọi; đặt số đó vào `min_per_call` để hạn mức ngày đếm đúng.
 
+**Biểu đồ.** Nút 📈 hoặc `/bieudo` gửi ảnh giống trên web. Cần `python3-pil` (Ubuntu Desktop có sẵn); thiếu thì bot vẽ bằng chữ.
+
+**Agent.** Nhắn việc, Claude Code trên máy này làm rồi trả lời. Mặc định tắt, vì nó mở rộng quyền của người cầm tài khoản Telegram: từ vài nút cố định thành gần như mọi việc bạn làm được trên máy.
+```bash
+./nooshome.sh bot agent-on       # tắt: bot agent-off. Cần Claude Code đã đăng nhập ở ~/.local/bin/claude
+```
+- Nhắn bình thường thì chatbot tự giao khi cần, hoặc gõ `/lam việc cần làm`. Trả lời vào tin của agent để nói tiếp.
+- Lúc đầu agent chỉ đọc file, tìm trên web và chạy lệnh không thay đổi gì. Muốn sửa, cài hay chạy gì khác, nó nêu ra trước và bạn bấm **Cho làm**. Sau đó nó chạy ở chế độ auto của Claude Code, cùng với các quy tắc trong cài đặt của bạn.
+- Cả hai bước đều chặn đọc khoá SSH, token, mật khẩu trình duyệt, `.env` và các cuộc trò chuyện Claude khác. Đây là danh sách chặn theo đường dẫn, nên bí mật để ở chỗ lạ thì phải tự thêm vào `bot.agent.deny`. Lệnh đã được duyệt vẫn có thể đọc file theo cách mà danh sách này không thấy.
+- Agent đọc được file và vào được web, nên một trang web xấu có thể tìm cách lừa nó. Hãy đọc kỹ phần nó xin làm trước khi bấm.
+- Nó dùng hạn mức gói Claude của bạn, mỗi lần một việc, tối đa 10 phút khi đọc và 30 phút khi làm.
+
 File gửi cho bot nằm ở `~/NoosHome-inbox` (tối đa 20 MB mỗi file). Ghi chú và nhắc việc nằm trong backup, file thì không.
 
 ## Máy khác

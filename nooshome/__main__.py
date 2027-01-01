@@ -66,7 +66,7 @@ def main():
     x = s.add_parser("demo", help="made-up data in a separate folder"); x.add_argument("--port", type=int, default=8786); x.add_argument("--keep", help="folder to keep the demo database in")
     s.add_parser("term", help="run the process that owns the terminals"); x = s.add_parser("terminal", help="a shell in the browser for the Owner, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("portal-run", help="run the process that builds and runs members' apps"); x = s.add_parser("portal", help="members' apps through a portal on the internet, off by default"); x.add_argument("state", choices=["enable", "disable", "key"], help="key: print the shared key, for a pipe into the portal's settings"); x.add_argument("--url")
-    s.add_parser("bot-run", help="run the Telegram bot"); x = s.add_parser("bot", help="Telegram bot, off by default"); x.add_argument("state", choices=["enable", "disable", "token", "profile"], help="token: read the bot's token from standard input; profile: set its commands, description and picture"); x.add_argument("--chat", help="your own Telegram id; the bot answers nobody else")
+    s.add_parser("bot-run", help="run the Telegram bot"); x = s.add_parser("bot", help="Telegram bot, off by default"); x.add_argument("state", choices=["enable", "disable", "token", "profile", "agent-on", "agent-off"], help="agent-on: let messages start Claude Code on this machine, which reads freely and changes things only after you press a button; token: read the bot's token from standard input; profile: set its commands, description and picture"); x.add_argument("--chat", help="your own Telegram id; the bot answers nobody else")
     x = s.add_parser("noospire", help="extra page about NoosPire containers, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("helper", help="run the helper that may use Docker"); s.add_parser("setup-code", help="one-time code for the first Owner"); s.add_parser("backup"); s.add_parser("check", help="read-only look at this machine"); s.add_parser("cost", help="storage used per day")
     x = s.add_parser("verify"); x.add_argument("file"); x = s.add_parser("restore"); x.add_argument("file"); x.add_argument("folder")
@@ -140,6 +140,10 @@ def main():
             try: bot.profile(bot.Telegram(cfg.secret("telegram_token")), os.path.join(web_dir(), "bot-avatar.jpg")); return out("ok")
             except bot.TgError as e: sys.exit(f"Telegram: {e}")
         unit = lambda *v: subprocess.run(["systemctl", "--user", *v, "nooshome-bot"]).returncode
+        if a.state.startswith("agent-"):
+            on = a.state == "agent-on"; c = os.path.expanduser(cfg["bot"]["agent"]["command"])
+            if on and not os.access(c, os.X_OK): sys.exit(f"Claude Code was not found at {c}: set bot.agent.command in config.json")
+            cfg.update({"bot": {"agent": {"enabled": on}}}); return unit("try-restart")
         if a.state == "enable":
             if a.chat and not a.chat.isdigit(): sys.exit("--chat is a number: your own Telegram id")
             if not cfg.secret("telegram_token") or not (a.chat or cfg["notify"]["telegram"]["chat"]): sys.exit("first: nooshome bot token; then: nooshome bot enable --chat ID")

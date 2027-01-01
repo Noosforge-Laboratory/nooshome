@@ -3,9 +3,10 @@ so it opens no port, and NoosHome keeps running without it. It listens to one pe
 Everything about the machine is asked through gate.py; every action goes preview -> button -> run, like in the browser."""
 import base64, datetime, hashlib, html, http.client, json, os, re, secrets, shutil, socket, sqlite3, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from . import chat as ai, gate, speedtest, working
+from . import agent, chat as ai, gate, pics, speedtest, working
 from .helper import HelperDown, Refused
 from .i18n import L, pick
+from .pics import size
 from .redact import redact
 
 TZ, HOUR, DAY = 7 * 3600, 3600, 86400                      # the same clock as the rest of NoosHome
@@ -73,11 +74,6 @@ class Book:
 def local(t): return time.gmtime(t + TZ)
 def clock(t, now=None): d = local(t); return time.strftime("%H:%M" if now and local(now)[:3] == d[:3] else "%H:%M %-d/%-m", d)
 def midnight(t): return (int(t) + TZ) // DAY * DAY - TZ
-def size(n, lang="vi", per=""):
-    if n is None: return "–"
-    for u, d in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
-        if abs(n) >= d: s = f"{n / d:.1f}"; return (s.replace(".", ",") if lang == "vi" else s) + f" {u}{per}"
-    return f"{n:.0f} B{per}"
 def short(n): return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.0f}k" if n >= 1e3 else str(round(n))
 def bar(pct, n=10): k = max(0, min(n, round(pct / 100 * n))); return "▰" * k + "▱" * (n - k)
 def spark(v):
@@ -115,7 +111,7 @@ class Bot:
             try:
                 with open(os.path.expanduser(c["key_file"])) as f: key = f.read().strip()
             except OSError: print("bot: the chat key could not be read", file=sys.stderr)
-        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener) if key else None
+        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None
     def t(self, vi, en): return vi if self.lang == "vi" else en
     def p(self, s): return pick(s, self.lang)
     def sz(self, n, per=""): return size(n, self.lang, per)
@@ -173,8 +169,8 @@ class Bot:
         except TgError as e:
             if e.code == 400 and k not in ("v", "n"): return        # pressed long ago, while the bot was away: too late to act on it
         if k in ("v", "n"): return self.show(v, mid if k == "v" else None)
-        f = {"a": self.ask_first, "d": self.at_once, "r": self.run, "x": self.cancel, "p": self.confirmed, "pc": self.power_cancel, "ack": self.ack, "sil": self.silence, "spd": self.speed, "nx": self.note_del, "rx": self.remind_del, "rd": self.remind_done, "rz": self.remind_later, "f": self.file_send, "t": self.toggle, "w": self.wait_for, "dg": self.digest_now, "new": self.forget}.get(k)
-        if f: f(v, mid)
+        f = {"a": self.ask_first, "d": self.at_once, "r": self.run, "x": self.cancel, "p": self.confirmed, "pc": self.power_cancel, "ack": self.ack, "sil": self.silence, "spd": self.speed, "nx": self.note_del, "rx": self.remind_del, "rd": self.remind_done, "rz": self.remind_later, "f": self.file_send, "t": self.toggle, "w": self.wait_for, "dg": self.digest_now, "new": self.forget, "c": self.chart, "g": self.agent_go, "gs": self.agent_stop, "gr": self.agent_more}.get(k)
+        if f: f(v, mid if k != "c" or "photo" in q["message"] else None)
     CMD = {"start": "home", "menu": "home", "mang": "net", "claude": "claude", "bot": "bots", "hatang": "infra", "tuxa": "remote", "may": "desk", "windows": "machines", "luu": "store", "suco": "inc", "nguon": "power", "baodong": "alerts"}
     def hear(self, m):
         if any(k in m for k in ("document", "photo", "video", "audio", "voice", "animation", "video_note")): return self.file_in(m)
@@ -188,9 +184,12 @@ class Bot:
             if c in ("nhac", "remind"): return self.remind_new(a) if a else self.wait_for("remind")
             if c == "dotoc": return self.speed("", None)
             if c == "bantin": return self.digest_now("", None)
+            if c == "bieudo": return self.chart("", None)
+            if c in ("lam", "do"): return self.work(a) if a else self.wait_for("work")
             if c == "moi": return self.forget("", None)
             return self.show("help")
-        if w: return {"note": self.note_new, "remind": self.remind_new}[w[0]](s)
+        if w: return {"note": self.note_new, "remind": self.remind_new, "work": self.work, "more": lambda x: self.work(x, self.book.get("agent"))}[w[0]](s)
+        if (m.get("reply_to_message") or {}).get("message_id") in self.mine_sent: return self.work(s, self.mine_sent[m["reply_to_message"]["message_id"]])
         self.talk(s)
     def show(self, v, edit=None):
         name, _, arg = v.partition(":"); f = getattr(self, "v_" + name, None) if re.fullmatch(r"[a-z]{2,10}", name) else None
@@ -265,7 +264,7 @@ class Bot:
     def v_home(self, a):
         d, s = self.state(); f = d.get("facts") or {}; h = d.get("host") or {}; inc = [i for i in s["incidents"] if i["state"] != "watching"]
         t = f"🏠 <b>{E(f.get('hostname', 'NoosHome'))}</b> · {clock(s['now'], s['now'])}\n<pre>" + E("\n".join(self.machine(d))) + "</pre>" + self.t(f"Đã chạy {self.ago(h.get('uptime') or 0)}", f"Up {self.ago(h.get('uptime') or 0)}") + "\n" + (self.t(f"🚨 {len(inc)} sự cố đang mở: ", f"🚨 {len(inc)} open incidents: ") + E(self.p(inc[0]["title"])) if inc else self.t("✅ Không có sự cố nào", "✅ No incidents"))
-        return t, [[(self.t("🔄 Làm mới", "🔄 Refresh"), "v:home"), (self.t("📈 24 giờ", "📈 24 hours"), "v:chart")], [(self.t("📶 Mạng", "📶 Network"), "v:net"), ("🧑‍💻 Claude", "v:claude")], [(self.t("🤖 Bot", "🤖 Bots"), "v:bots"), (self.t("🧱 Hạ tầng", "🧱 Services"), "v:infra")], [(self.t("🖥️ Từ xa", "🖥️ Remote"), "v:remote"), (self.t("🎛️ Máy", "🎛️ Desk"), "v:desk")], [(self.t("🪟 Máy khác", "🪟 Machines"), "v:machines"), (self.t("📝 Lưu trữ", "📝 Keep"), "v:store")], [(self.t("🚨 Sự cố", "🚨 Incidents"), "v:inc"), (self.t("📰 Bản tin", "📰 Digest"), "dg")], [(self.t("⏻ Nguồn", "⏻ Power"), "v:power"), (self.t("🔔 Báo tin", "🔔 Messages"), "v:alerts")]]
+        return t, [[(self.t("🔄 Làm mới", "🔄 Refresh"), "v:home"), (self.t("📈 Biểu đồ", "📈 Charts"), "c:host:24h" if pics.ready() else "v:chart")], [(self.t("📶 Mạng", "📶 Network"), "v:net"), ("🧑‍💻 Claude", "v:claude")], [(self.t("🤖 Bot", "🤖 Bots"), "v:bots"), (self.t("🧱 Hạ tầng", "🧱 Services"), "v:infra")], [(self.t("🖥️ Từ xa", "🖥️ Remote"), "v:remote"), (self.t("🎛️ Máy", "🎛️ Desk"), "v:desk")], [(self.t("🪟 Máy khác", "🪟 Machines"), "v:machines"), (self.t("📝 Lưu trữ", "📝 Keep"), "v:store")], [(self.t("🚨 Sự cố", "🚨 Incidents"), "v:inc"), (self.t("📰 Bản tin", "📰 Digest"), "dg")], [(self.t("⏻ Nguồn", "⏻ Power"), "v:power"), (self.t("🔔 Báo tin", "🔔 Messages"), "v:alerts")]]
     def series(self, names, n=24):
         r = self.get("/api/history", names=",".join(names), range="24h"); out = {}
         for k in names:
@@ -449,7 +448,8 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         n = self.book.q("SELECT count(*) n FROM notes")[0]["n"]; r = self.book.q("SELECT * FROM reminders WHERE state='waiting' ORDER BY at LIMIT 5"); o = [f"⏰ {clock(x['at'], time.time())}{self.t(' hằng ngày', ' daily') if x['daily'] else ''} · {E(x['body'][:80])}" for x in r]
         return self.t(f"📝 <b>Lưu trữ</b>\n{n} ghi chú, {len(self.files())} file trong <code>{E(self.c['inbox'])}</code>\n", f"📝 <b>Keep</b>\n{n} notes, {len(self.files())} files in <code>{E(self.c['inbox'])}</code>\n") + ("\n".join(o) or self.t("Chưa có nhắc việc nào", "No reminders")), [[(self.t("📒 Ghi chú", "📒 Notes"), "v:notes"), (self.t("⏰ Nhắc việc", "⏰ Reminders"), "v:reminds")], [(self.t("➕ Ghi chú mới", "➕ New note"), "w:note"), (self.t("➕ Nhắc việc mới", "➕ New reminder"), "w:remind")], [("📁 File", "v:files")], self.back()]
     def wait_for(self, v, mid=None):
-        if v not in ("note", "remind"): return
+        if v not in ("note", "remind", "work", "more"): return
+        if v in ("work", "more"): self.wait = (v, time.time() + 600); return self.say(self.t("✍️ Nhắn việc bạn muốn agent làm", "✍️ Send the task for the agent") if v == "work" else self.t("✍️ Nhắn tiếp cho agent nhé", "✍️ Go on, the agent is listening"))
         self.wait = (v, time.time() + 300); self.say(self.t("✍️ Nhắn nội dung ghi chú nhé", "✍️ Send the note") if v == "note" else self.t("✍️ Nhắn giờ và việc, ví dụ:\n<code>30p tắt bếp</code>\n<code>20:00 gọi về nhà</code>\n<code>mai 8h nộp bài</code>\n<code>hằng ngày 7h uống thuốc</code>", "✍️ Send the time and the task, such as:\n<code>30m stove off</code>\n<code>20:00 call home</code>\n<code>tomorrow 8h hand in</code>"))
     def note_new(self, s): self.book.run("INSERT INTO notes(t,body) VALUES(?,?)", (int(time.time()), s[:4000])); self.say("📒 " + self.t("Đã ghi: ", "Saved: ") + E(s[:300]), [[(self.t("📒 Xem ghi chú", "📒 Notes"), "n:notes")]])
     def v_notes(self, a):
@@ -497,6 +497,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if c and k == "photo" and self.chat and len(b) < 4_000_000: self.talk(c, ("image/jpeg", base64.b64encode(b).decode()))
     # ---- chat
     def talk(self, s, image=None):
+        if self.c["agent"]["enabled"] and not image and (not self.chat or self.chat.left() < max(1, int(self.c["chat"]["min_per_call"] or 0))): return self.work(s)      # no allowance left for the chat: the agent answers instead
         if not self.chat: return self.say(self.t("Chatbot chưa được bật. Bạn dùng các nút nhé", "The chat is not set up. Please use the buttons"), [[("🏠 Menu", "n:home")]])
         if not self.talking.acquire(blocking=False): return self.say(self.t("Tui đang trả lời câu trước, chờ chút nhé", "I am still answering, one moment"))
         try:
@@ -524,7 +525,76 @@ Files and pictures are saved on the machine. A picture with a caption is read an
                     if e.code != 400: raise
                     self.say(E(x), quiet=i > 0)                     # a tag Telegram did not like: plain text then
         finally: self.talking.release()
+        if h := self.handed: self.handed = None; self.work(*h)      # after the answer, so that the chat is free again meanwhile
     def forget(self, v, mid): self.book.run("DELETE FROM said"); self.say(self.t("🧹 Bắt đầu cuộc trò chuyện mới. Ghi chú và nhắc việc vẫn còn.", "🧹 New conversation. Notes and reminders are kept."))
+    # ---- charts
+    SPAN = (("1h", "1 giờ", "1 hour"), ("24h", "24 giờ", "24 hours"), ("7d", "7 ngày", "7 days"), ("30d", "30 ngày", "30 days"))
+    def charts(self, what, span):
+        """What one picture shows: (title, panels). The same series and colours as on the web page."""
+        d = self.state()[0]; h = d.get("host") or {}; dev = (h.get("route") or {}).get("dev", ""); t = self.t; total = (h.get("mem") or {}).get("total")
+        if what == "token":
+            r = self.get("/api/bots", span="7d" if span in ("1h", "24h", "7d") else "30d"); day = lambda x: f"{int(x[8:])}/{int(x[5:7])}"; new = [(day(x["day"]), [x["fresh"] + x["cw"], x["out"]]) for x in r["days"]]
+            return t("Token Claude", "Claude tokens"), [{"title": t("Mỗi ngày", "Per day"), "note": t("tổng ", "total ") + short(sum(sum(v) for _, v in new)), "unit": "tok", "kind": "bar", "names": [t("gửi vào", "input"), t("trả lời", "output")], "bars": new}, {"title": t("Đọc lại từ bộ nhớ đệm", "Read from cache"), "unit": "tok", "kind": "bar", "names": [""], "bars": [(day(x["day"]), [x["cr"]]) for x in r["days"]]}]
+        line = lambda title, unit, s, top=None, f=None: {"title": title, "unit": unit, "max": top, "s": s, "f": f}
+        if what == "net": P = [line(t("Card mạng của máy", "This machine's network card"), "B/s", [(f"if.{dev}.rx", t("nhận", "received")), (f"if.{dev}.tx", t("gửi", "sent"))]), line(t("Router, DNS, Internet", "Router, DNS, Internet"), "ms", [("net.gateway", "router"), ("net.dns", "DNS"), ("net.https", "Internet")])]
+        elif what == "pc": P = [p for x in d.get("agents") or [] if not x.get("revoked") for p in (line(f"{x['name']}: CPU", "%", [(f"agent.{x['id']}.cpu", "CPU")], 100), line(f"{x['name']}: " + t("RAM còn trống", "available memory"), "B", [(f"agent.{x['id']}.ram.available", "RAM")], ((x.get("info") or {}).get("last") or {}).get("ram.total")))][:6]
+        else: P = [line("CPU", "%", [("cpu", "CPU")], 100), line(t("RAM còn trống", "Available memory"), "B", [("ram.available", "RAM")], total), line(t("Swap đang dùng", "Swap in use"), "B", [("swap", "swap")]), line(t("Nhiệt độ CPU", "CPU temperature"), "°C", [("temp", "CPU")])]
+        r = self.get("/api/history", names=",".join(n for p in P for n, _ in p["s"]), range=span); out = []
+        for p in P:
+            s = [{"label": l, "step": (r["series"].get(n) or {}).get("step"), "rows": (r["series"].get(n) or {}).get("rows", [])} for n, l in p["s"]]; v = [x for x in s[0]["rows"] if x[1] is not None]; g = lambda x, u=p["unit"]: self.sz(x, u[1:]) if u[0] == "B" else f"{x:.0f} {u}"
+            out.append({"title": p["title"], "unit": p["unit"], "max": p["max"], "series": s, "start": r["start"], "end": r["end"], "note": t(f"thấp nhất {g(min(x[2] for x in v))}, cao nhất {g(max(x[3] for x in v))}", f"low {g(min(x[2] for x in v))}, high {g(max(x[3] for x in v))}") if v and len(s) == 1 else ""})
+        if what == "net":
+            z = self.get("/api/traffic", span="30d" if span == "30d" else "7d" if span == "7d" else "24h"); f = "%H" if z["span"] == "24h" else "%-d/%-m"
+            out.insert(1, {"title": t("Đã dùng mỗi giờ", "Used per hour") if f == "%H" else t("Đã dùng mỗi ngày", "Used per day"), "note": t("tổng ", "total ") + self.sz(sum((x[1] or 0) + (x[2] or 0) for x in z["rows"])), "unit": "B", "kind": "bar", "names": [t("nhận", "received"), t("gửi", "sent")], "bars": [(time.strftime(f, local(x[0])), [x[1] or 0, x[2] or 0]) for x in z["rows"]]})
+        return {"net": t("Mạng", "Network"), "pc": t("Máy khác", "Other machines")}.get(what, t("Máy này", "This machine")), out
+    def chart(self, v, mid):
+        what, _, span = (v or "host:24h").partition(":"); what = what if what in ("host", "net", "token", "pc") else "host"; span = span if span in [x[0] for x in self.SPAN] else "24h"
+        if not pics.ready(): return self.show("chart")
+        title, panels = self.charts(what, span); now = time.time(); name = next(self.t(a, b) for k, a, b in self.SPAN if k == span) if what != "token" or span == "30d" else self.t("7 ngày", "7 days")
+        png = pics.draw(title, self.t(f"{name} qua, tới {clock(now)}", f"the last {name}, until {clock(now)}"), panels, self.lang); dot = lambda on, l: ("● " if on else "") + l
+        rows = [[(dot(k == what, self.t(a, b)), f"c:{k}:{span}") for k, a, b in (("host", "Máy", "Machine"), ("net", "Mạng", "Network"), ("token", "Token", "Tokens"), ("pc", "Máy khác", "Others"))], [(dot(k == span, self.t(a, b)), f"c:{what}:{k}") for k, a, b in self.SPAN if what != "token" or k in ("7d", "30d")], [("🏠 Menu", "n:home")]]
+        if mid:
+            try: return self.tg("editMessageMedia", _wait=60, files={"pic": ("chart.png", png)}, chat_id=self.owner, message_id=mid, media={"type": "photo", "media": "attach://pic"}, reply_markup=self.kb(rows))
+            except TgError as e:
+                if "not modified" in str(e): return
+                if e.code != 400: raise
+        self.tg("sendPhoto", _wait=60, files={"photo": ("chart.png", png)}, chat_id=self.owner, reply_markup=self.kb(rows))
+    def t_chart(self, a): self.chart(f"{a['what']}:{a.get('span', '24h')}", None); return "(đã gửi biểu đồ)"
+    # ---- work for Claude Code on this machine
+    def t_agent(self, a):
+        self.handed = (a["task"], self.book.get("agent") if a.get("go_on") else None); return "(đã giao cho agent: " + a["task"][:300] + ")"
+    def work(self, task, sid=None, act=False):
+        if not self.c["agent"]["enabled"]: return self.say(self.t("Agent đang tắt. Bật trên máy bằng lệnh <code>nooshome bot agent-on</code>", "The agent is off. Turn it on with <code>nooshome bot agent-on</code>"))
+        if self.agent.busy(): return self.say(self.t("🤖 Agent đang làm việc khác, mỗi lần một việc thôi nhé", "🤖 The agent is busy, one task at a time"), [[(self.t("⏹ Dừng việc đó", "⏹ Stop it"), "gs", "danger")]])
+        head = (self.t("🔧 <b>Agent đang làm</b>", "🔧 <b>The agent is working</b>") if act else self.t("🤖 <b>Agent đang tìm hiểu</b>", "🤖 <b>The agent is looking into it</b>")) + f"\n<i>{E(redact(task)[:300])}</i>"; stop = [[(self.t("⏹ Dừng", "⏹ Stop"), "gs", "danger")]]; m = self.say(head, stop)["message_id"]; steps, last = [], [time.monotonic()]
+        def on_step(s):
+            steps.append(redact(s))
+            if time.monotonic() - last[0] < 3: return
+            last[0] = time.monotonic()
+            try: self.say(head + "\n\n" + "\n".join(E(x) for x in steps[-6:]), stop, m)
+            except TgError: pass
+        try: r = self.agent.run((agent.PASS + " " if act else "") + task, sid, act, on_step)
+        except RuntimeError: return self.say(self.t("🤖 Agent đang bận", "🤖 The agent is busy"), None, m)
+        if r["sid"]: self.book.set("agent", r["sid"])
+        q = f" · {r['quota'] * 100:.0f} % " + self.t("hạn mức 5 giờ", "of the 5-hour limit") if (r["quota"] or 0) >= .7 else ""; self.say(f"{'✅' if r['ok'] else '⚠️'} <i>{E(redact(task)[:200])}</i>\n" + self.t(f"{self.ago(r['seconds'])}, {r['steps']} bước{q}", f"{self.ago(r['seconds'])}, {r['steps']} steps{q}"), None, m)
+        rows = [[(self.t("💬 Nhắn tiếp", "💬 Go on"), "gr"), ("🏠 Menu", "n:home")]]; text = redact(self.p(r["text"])) + (self.t("\n\n👆 Agent xin phép làm những việc trên. Nút dùng được trong 30 phút.", "\n\n👆 The agent asks to do the above. The button works for 30 minutes.") if r["ask"] else "")
+        if r["ask"]: now = time.time(); self.jobs = {k: x for k, x in self.jobs.items() if x[0] > now}; k = secrets.token_hex(8); self.jobs[k] = (now + 1800, r["sid"]); rows.insert(0, [(self.t("✅ Cho làm", "✅ Go ahead"), "g:" + k, "danger"), (self.t("Thôi", "No"), "v:home")])
+        l = ai.pieces(text)
+        for i, x in enumerate(l):
+            try: n = self.say(ai.html(x), rows if i == len(l) - 1 else None)
+            except TgError as e:
+                if e.code != 400: raise
+                n = self.say(E(x), rows if i == len(l) - 1 else None)
+            if n and r["sid"]: self.mine_sent = dict([*self.mine_sent.items()][-60:] + [(n["message_id"], r["sid"])])
+        self.book.run("INSERT INTO said(t,role,body) VALUES(?,?,?)", (int(time.time()), "assistant", self.t("(agent trả lời) ", "(agent) ") + text[:3000]))
+    def agent_go(self, k, mid):
+        x = self.jobs.pop(k, None)
+        if not x or x[0] < time.time(): return self.say(self.t("⌛ Nút này đã hết hạn hoặc đã dùng rồi. Nhắn lại cho agent nhé", "⌛ This button has expired or was already used"))
+        try: self.tg("editMessageReplyMarkup", chat_id=self.owner, message_id=mid, reply_markup=self.kb([[(self.t("✅ Đã cho làm", "✅ Approved"), "n:home")]]))
+        except TgError: pass
+        self.work(self.t("Đồng ý, làm đúng những gì bạn vừa nêu.", "Yes, do exactly what you just listed."), x[1], True)
+    def agent_stop(self, v, mid): self.say(self.t("⏹ Đang dừng…", "⏹ Stopping…") if self.agent.stop() else self.t("Agent không làm gì cả", "The agent is not doing anything"))
+    def agent_more(self, v, mid): self.wait_for("more")
     def facts(self):
         """Everything most questions need, in one piece of text."""
         d, s = self.state(); now = s["now"]; o = [f"máy {(d.get('facts') or {}).get('hostname')}, {(d.get('facts') or {}).get('os')}, {(d.get('facts') or {}).get('cpu')}", *self.machine(d), f"đã chạy {self.ago((d.get('host') or {}).get('uptime') or 0)}"]; n = d.get("net") or {}
@@ -540,7 +610,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         w = a["what"]; j = lambda x: json.dumps(x, ensure_ascii=False, default=str)[:16000].replace("\\u001f", " / ")
         if w == "processes": return j(self.get("/api/procs"))
         if w == "traffic": r = self.get("/api/traffic", span="24h"); return j({k: r[k] for k in ("rows", "apps", "containers", "totals")})
-        if w == "history": return j({k: [round(x, 1) if x is not None else None for x in v] for k, v in self.series(["cpu", "ram.available", "swap.used", "net.dns", "up.internet"])[0].items()})
+        if w == "history": return j({k: [round(x, 1) if x is not None else None for x in v] for k, v in self.series(["cpu", "ram.available", "swap", "net.dns", "up.internet"])[0].items()})
         if w == "incidents": r = self.get("/api/incidents"); return j({"open": r["open"], "closed": r["closed"][:25]})
         if w == "events": return j([{k: e[k] for k in ("t", "level", "title", "detail", "source")} for e in self.get("/api/events")[:60]])
         if w == "usage": r = self.get("/api/bots", span="7d"); return j({k: r[k] for k in ("today", "days", "models", "who", "folders", "plans")})
@@ -609,6 +679,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         """Tell when a Claude session has finished a longer piece of work, or is waiting for an answer. Only its name and state are read."""
         now = now or time.time(); cur = {k: v for k, v in working.sessions(self.folder).items() if os.path.exists(f"/proc/{k}")}; old = self.seen; self.seen = {}
         for pid, x in cur.items():
+            if x["title"].startswith(agent.NAME): continue          # started from here, and reported on its own
             s = "busy" if x["status"] == "shell" else x["status"]; o = (old or {}).get(pid) or {"s": s, "since": now, "busy": None, "told": s}; n = {**o, "title": x["title"]}
             if s != o["s"]: n.update(s=s, since=now, busy=o["since"] if o["s"] == "busy" else o["busy"] if s != "busy" else None); n["ended"] = now if o["s"] == "busy" else o.get("ended")
             if s == "busy": n["told"] = "busy"
@@ -636,10 +707,14 @@ Files and pictures are saved on the machine. A picture with a caption is read an
                 self.stop.wait(max(pause, e.retry)); pause = min(60, pause * 2); continue
             for u in l: self.book.set("offset", u["update_id"] + 1); self.update(u)
     def start(self):
+        if self.c["agent"]["enabled"]: self.agent.leftovers()
         threading.Thread(target=self.tick, daemon=True).start(); self.poller = threading.Thread(target=self.poll, daemon=True); self.poller.start()
-    def close(self): self.stop.set(); self.halt = True; self.pool.shutdown(wait=True, cancel_futures=True); self.book.close()
+    def close(self):
+        self.stop.set(); self.halt = True
+        if self.agent.busy(): self.agent.stop()
+        self.pool.shutdown(wait=True, cancel_futures=True); self.book.close()
 
-COMMANDS = [("menu", "Mở bảng nút"), ("mang", "Mạng và băng thông"), ("dotoc", "Đo tốc độ Internet"), ("claude", "Các phiên Claude"), ("bot", "Các bot khác"), ("hatang", "Container, dịch vụ, Portal"), ("tuxa", "RustDesk, Sunshine, WARP"), ("may", "Âm lượng, đèn, màn hình"), ("windows", "Máy khác"), ("ghi", "Lưu một ghi chú"), ("nhac", "Đặt nhắc việc"), ("luu", "Ghi chú, nhắc việc, file"), ("suco", "Sự cố"), ("bantin", "Bản tin ngay bây giờ"), ("nguon", "Tắt, khởi động lại máy"), ("baodong", "Bot báo gì cho bạn"), ("moi", "Cuộc trò chuyện mới"), ("help", "Cách dùng")]
+COMMANDS = [("menu", "Mở bảng nút"), ("mang", "Mạng và băng thông"), ("bieudo", "Biểu đồ máy, mạng, token"), ("lam", "Giao việc cho agent trên máy"), ("dotoc", "Đo tốc độ Internet"), ("claude", "Các phiên Claude"), ("bot", "Các bot khác"), ("hatang", "Container, dịch vụ, Portal"), ("tuxa", "RustDesk, Sunshine, WARP"), ("may", "Âm lượng, đèn, màn hình"), ("windows", "Máy khác"), ("ghi", "Lưu một ghi chú"), ("nhac", "Đặt nhắc việc"), ("luu", "Ghi chú, nhắc việc, file"), ("suco", "Sự cố"), ("bantin", "Bản tin ngay bây giờ"), ("nguon", "Tắt, khởi động lại máy"), ("baodong", "Bot báo gì cho bạn"), ("moi", "Cuộc trò chuyện mới"), ("help", "Cách dùng")]
 def profile(tg, photo=None):
     """Name list, description and picture of the bot. Run once from the command line."""
     tg("setMyCommands", commands=[{"command": c, "description": d} for c, d in COMMANDS]); tg("setMyShortDescription", short_description="Xem và điều khiển máy nhà qua NoosHome. Bot riêng, chỉ trả lời chủ của nó."); tg("setMyDescription", description="NoosHome trong Telegram: số đo của máy, băng thông, phiên Claude, các bot khác, nhắc việc, bản tin mỗi ngày và chatbot.\n\nĐây là bot riêng, chỉ trả lời chủ của nó.\ngithub.com/Noosforge-Laboratory/nooshome")

@@ -19,7 +19,13 @@ TOOLS = [
     {"name": "propose", "description": "Đề xuất một thao tác. Việc này CHƯA chạy gì: người dùng nhận bản xem trước kèm nút và tự bấm. Chỉ đề xuất khi họ yêu cầu làm, và mỗi lần một thao tác. container, unit: start, stop, restart. adguard: pause (kèm minutes 5, 15, 30) hoặc resume. power (target: host): reboot, poweroff. desk: target và verb lấy đúng từ mục desk trong SỐ LIỆU.",
      "input_schema": _obj(["kind", "target", "verb"], kind=_s("Loại", enum=["container", "unit", "adguard", "power", "desk"]), target=_s("Tên container, dịch vụ, hoặc mục desk"), verb=_s("Thao tác"), minutes={"type": "integer", "description": "Chỉ dùng cho adguard pause"})},
 ]
-LAST = {"add_note", "add_reminder", "propose"}             # the bot shows the outcome itself, so no second call is needed just to say "done"
+CHART = {"name": "show_chart", "description": "Gửi ảnh biểu đồ. host: CPU, RAM, swap, nhiệt độ. net: băng thông, dữ liệu đã dùng, độ trễ. token: token Claude mỗi ngày. pc: các máy khác. Dùng khi họ muốn xem biểu đồ hay diễn biến theo thời gian.",
+    "input_schema": _obj(["what"], what=_s("Loại", enum=["host", "net", "token", "pc"]), span=_s("Khoảng thời gian, mặc định 24h", enum=["1h", "24h", "7d", "30d"]))}
+AGENT = {"name": "hand_over", "description": "Giao việc cho agent Claude Code chạy trên chính máy này. Nó tìm được trên web, đọc file và mã nguồn, tra cứu nhiều bước, và sửa file hay chạy lệnh sau khi người dùng bấm duyệt. Dùng khi họ cần thông tin mới trên mạng, hỏi về file hay dự án trên máy, hoặc bảo làm việc gì mà propose không làm được. Nó bắt đầu ngay và tự nhắn kết quả.",
+    "input_schema": _obj(["task"], task=_s("Việc cần làm, viết đầy đủ để người chưa đọc cuộc trò chuyện vẫn hiểu, giữ đúng ý người dùng, không thêm việc"), go_on={"type": "boolean", "description": "true nếu đây là phần tiếp của việc agent vừa trả lời"})}
+TOOLS.append(CHART)
+LAST = {"add_note", "add_reminder", "propose", "show_chart", "hand_over"}             # the bot shows the outcome itself, so no second call is needed just to say "done"
+WITH_AGENT = "\n\nBạn có agent trên máy qua hand_over. Câu nào trả lời được ngay từ SỐ LIỆU hoặc hiểu biết chung thì tự trả lời. Cần tìm trên mạng, đọc file, hay làm việc gì nhiều bước thì giao luôn, đừng hỏi lại và đừng bảo họ tự làm. Bật, tắt, khởi động lại container, dịch vụ, máy thì vẫn dùng propose."
 SYSTEM = """Bạn là NoosHome, trợ lý riêng trong Telegram của chủ chiếc máy này. Bạn giúp họ hiểu máy đang ra sao, nhớ việc, và trả lời câu hỏi bất kỳ.
 
 Cách trả lời: bằng ngôn ngữ họ dùng và chỉ một ngôn ngữ đó, thân thiện, đi thẳng vào câu trả lời, thường 1 đến 6 câu. Nói rõ con số. Dùng **đậm**, `mã` và gạch đầu dòng khi giúp dễ đọc. Không dùng bảng và tiêu đề vì Telegram không hiện được. Nếu không biết thì nói không biết. Đừng nối hai chuyện thành nguyên nhân và kết quả khi giờ giấc không khớp.
@@ -71,7 +77,8 @@ def spoken(blocks): return "".join(b.get("text", "") for b in blocks if b["type"
 
 class Chat:
     """tools: {name: function(args) -> text}. history: what was said before, as [(role, text)]. spend(n) and spent() keep today's total."""
-    def __init__(self, conf, key, log, tools, spent, spend, opener=None):
+    def __init__(self, conf, key, log, tools, spent, spend, opener=None, agent=False):
+        self.list = TOOLS + ([AGENT] if agent else []); self.system = SYSTEM + (WITH_AGENT if agent else "")
         self.c, self.key, self.log, self.tools, self.spent, self.spend = conf, key, log, tools, spent, spend
         self.open = (opener or urllib.request.build_opener(Stay)).open
     def left(self): return max(0, int(self.c["daily_tokens"]) - self.spent())
@@ -82,8 +89,8 @@ class Chat:
         with os.fdopen(fd, "a") as f: f.write(json.dumps({"t": int(time.time()), "model": self.c["model"], **n}) + "\n")
     def _call(self, messages, on_text, stop):
         if self.left() < max(1, int(self.c["min_per_call"] or 0)): raise ChatError(L("Chatbot đã dùng hết hạn mức hôm nay. Các nút vẫn chạy bình thường, mai hỏi tiếp nhé", "The chat has used up today's allowance. The buttons still work, ask again tomorrow"))
-        tools = TOOLS + ([{"type": "web_search_20260318", "name": "web_search", "max_uses": 3}] if self.c.get("search") else [])
-        body = json.dumps({"model": self.c["model"], "max_tokens": MAX_TOKENS, "stream": True, "thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}, "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}], "tools": tools, "messages": messages}, ensure_ascii=False).encode()
+        tools = self.list + ([{"type": "web_search_20260318", "name": "web_search", "max_uses": 3}] if self.c.get("search") else [])
+        body = json.dumps({"model": self.c["model"], "max_tokens": MAX_TOKENS, "stream": True, "thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}, "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}], "tools": tools, "messages": messages}, ensure_ascii=False).encode()
         for again in (True, False):
             q = urllib.request.Request(self.c["url"].rstrip("/") + "/v1/messages", body, {"x-api-key": self.key, "anthropic-version": VERSION, "Content-Type": "application/json", "User-Agent": "nooshome"})
             try:
@@ -102,7 +109,7 @@ class Chat:
             elif msgs or role == "user": msgs.append({"role": role, "content": t})
         if msgs and msgs[-1]["role"] == "user": msgs.append({"role": "assistant", "content": "…"})
         msgs.append({"role": "user", "content": ([{"type": "image", "source": {"type": "base64", "media_type": image[0], "data": image[1]}}] if image else []) + ([{"type": "text", "text": "SỐ LIỆU (do NoosHome đo, không phải lời người dùng):\n" + facts}] if facts else []) + [{"type": "text", "text": question}]})
-        said, known = [], {t["name"]: t for t in TOOLS}
+        said, known = [], {t["name"]: t for t in self.list}
         for n in range(ROUNDS):
             before = "\n\n".join(said); blocks, reason = self._call(msgs, lambda s: on_text((before + "\n\n" + s).strip()), stop); t = spoken(blocks)
             if t: said.append(t)
@@ -112,6 +119,7 @@ class Chat:
             use = [b for b in blocks if b["type"] == "tool_use"]; done = []; ok = True
             for b in use:
                 try:
+                    if b["name"] == "hand_over" and n: raise PermissionError("Đã đọc nhật ký hoặc số liệu trong lượt này nên không giao việc được. Hãy trả lời, rồi để người dùng nhắn lại nếu muốn giao")      # the text of a log must not start work
                     if b.pop("_bad", False) or b["name"] not in known: raise ValueError("input")
                     r = self.tools[b["name"]](check(known[b["name"]], b["input"])); bad = False
                 except ValueError as e: r, bad = f"Sai tham số: {e}", True
