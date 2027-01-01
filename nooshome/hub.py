@@ -19,8 +19,8 @@ class RealSource:
     flows = staticmethod(connections); meter = staticmethod(meter); card_bytes = staticmethod(host.card_bytes); wifi_dns = staticmethod(host.wifi_dns); firewall = staticmethod(firewall)
     def ports(self, cts, cards): return self.scan.sample(cts, cards)
     def links(self, rows, lan, vpn): return self.pages.sample(rows, lan, vpn)
-    updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy)
-    ping = staticmethod(net.ping); check = staticmethod(net.check); ask = staticmethod(net.dns_query)
+    updates = staticmethod(host.updates); lid = staticmethod(host.lid_policy); smart = staticmethod(host.smart)
+    ping = staticmethod(net.ping); check = staticmethod(net.check); wake = staticmethod(net.wake); ask = staticmethod(net.dns_query)
     def host_sample(self): return self.sampler.sample()
     def live_sample(self): return self.quick.sample()
     def processes(self): return self.procs.sample()
@@ -39,7 +39,7 @@ class Hub:
         self.notifier = Notifier(cfg, db); self.alerts = Alerts(db, self._notify); self.state, self.lock, self.subs, self.stop = {}, threading.RLock(), set(), threading.Event()
         self.fail = collections.Counter(); self.prev_ct, self.restarts, self.jobs, self.down, self.failed_units = {}, {}, {}, {}, set(); self.oom = None; self.router_api = None; self.threads = []; self.proc_lock = threading.Lock(); self.auto_fail = collections.Counter()
         for r in db.q("SELECT * FROM outages WHERE end IS NULL"): self.down[r["subject"]] = r["id"]
-        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"], plans=cfg["token_plans"])
+        self.started = int(time.time()); self.traffic = Traffic(db); self.speed, self.speed_last, self.watched, self.ports_seen = collections.deque(maxlen=300), None, 0, None; self.live_at = 0; self.unit_cpu = {}; self.tokens = Tokens(db, cfg["bots"], plans=cfg["token_plans"]); self.uptimes, self.uptime_t = {}, 0
     # ---- publishing
     def _notify(self, kind, inc):
         if not self.src.demo: self.notifier.push(kind, inc)
@@ -80,7 +80,7 @@ class Hub:
         last = self.db.one("SELECT max(t) t FROM raw"); now = int(time.time())
         if last and last["t"] and now - last["t"] > 90: self.db.event("info", "gap", L("Không có số đo trong lúc NoosHome tắt", "No measurements while NoosHome was off"), L(f"{(now - last['t']) // 60} phút", f"{(now - last['t']) // 60} min"), source="nooshome", t=now)
         self.put("facts", self.src.facts(), step=86400); i = self.cfg["intervals"]; self.traffic.restore(self.data("facts")["boot"], now)
-        self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5)
+        self.loop("host", i["host"], self.do_host); self.loop("procs", 60, self.do_procs, 1); self.loop("docker", i["docker"], self.do_docker, .5); self.loop("storage", 3600, self.do_storage, 20); self.loop("units", 30, self.do_units, 1.5); self.loop("smart", 300, self.do_smart, 3)
         if not self.src.demo: self.loop("live", 1, self.do_live, 1.2)
         self.loop("net", i["network"], self.do_net, 1); self.loop("services", i["services"], self.do_services, 3); self.loop("devices", i["devices"], self.do_devices, 2); self.loop("adguard", 60, self.do_adguard, 2); self.loop("router", 60, self.do_router, 2.5)
         if not self.src.demo: self.loop("tokens", 60, self.do_tokens, 8)
@@ -155,6 +155,12 @@ class Hub:
             for rule in ("container_restarts", "container_unhealthy"): self.alerts.observe(rule, n, False)
         self.prev_ct = seen; self.db.add(t, vals, step); self.put("docker", {"version": hello["docker"].get("version"), "policy": hello["policy"], "containers": cts}, step=step)
     def do_storage(self): self.put("storage", self.helper.call("storage", timeout=70), step=3600)
+    def do_smart(self):
+        l = self.src.smart(); self.put("smart", l, step=300)
+        for d in l or []:
+            why = [x for x, on in ((L("tự báo là sắp hỏng", "reports that it is failing"), not d["passed"] or d["warning"]), (L(f"{d['bad']} lỗi đọc dữ liệu", f"{d['bad']} unreadable parts"), d["bad"]), (L(f"đã mòn {d['wear']} %", f"{d['wear']} % worn"), (d["wear"] or 0) >= self.alerts.rules["disk_health"]["threshold"])) if on]
+            self.alerts.observe("disk_health", d["name"], bool(why), why[0] if why else "", {"series": "disk", "disk": d["name"]})
+        self.db.add(int(time.time()), {f"smart.{d['name'].rsplit('/', 1)[-1]}.temp": d["temp"] for d in l or []}, 300)
     def check_plans(self):
         r = self.alerts.rules
         for n, p in self.tokens.left.items():
@@ -230,7 +236,7 @@ class Hub:
         self.put("adblock", out, step=300)
     def do_services(self):
         rows = self.db.q("SELECT * FROM services WHERE enabled=1"); step = self.cfg["intervals"]["services"]; out = []; res = {}; th = self.alerts.rules["service_down"]["threshold"]; days = self.alerts.rules["cert_soon"]["threshold"]
-        def one(s): res[s["id"]] = self.src.check(s["type"], s["target"])
+        def one(s): res[s["id"]] = self.src.check(s["type"], s["target"], s["keyword"]) if s["keyword"] else self.src.check(s["type"], s["target"])
         for i in range(0, len(rows), 8):
             ts = [threading.Thread(target=one, args=(s,), daemon=True) for s in rows[i:i + 8]]
             for x in ts: x.start()
@@ -242,7 +248,10 @@ class Hub:
             self.alerts.observe("service_down", s["name"], n >= th, why, {"service": s["id"]}); self.outage(f"service:{s['id']}", n >= th, why); vals[f"svc.{s['id']}"] = r["ms"] if r["ok"] else None; vals[f"up.svc.{s['id']}"] = int(r["ok"])
             if r.get("cert"): left = (r["cert"] - now) // 86400; self.alerts.observe("cert_soon", s["name"], left < days, L(f"còn {left} ngày", f"{left} days left"), {"service": s["id"]})
             out.append({**s, "depends": json.loads(s["depends"]), "ok": r["ok"], "ms": r["ms"], "error": why or None, "cert": r.get("cert"), "code": r.get("code"), "container_state": c and c["state"], "fails": n})
-        self.db.add(now, vals, step); self.put("services", out, step=step)
+        self.db.add(now, vals, step)
+        if now - self.uptime_t > 300 or {s["id"] for s in rows} - set(self.uptimes): self.uptime_t = now; self.uptimes = {s["id"]: {k: self.db.uptime(f"up.svc.{s['id']}", d * 86400, now) if now - (s["created"] or 0) >= least * 86400 else None for k, d, least in (("day", 1, 0), ("week", 7, 1), ("month", 30, 7))} for s in rows}
+        for o in out: o["uptime"] = self.uptimes[o["id"]]
+        self.put("services", out, step=step)
     # ---- devices
     def do_devices(self):
         now = int(time.time()); base = not self.db.kv("devices_seen"); rt = self.data("router") or {}; seen = [dict(x) for x in self.src.neighbours()]
@@ -265,6 +274,9 @@ class Hub:
         for d in self.db.q("SELECT * FROM devices ORDER BY last DESC LIMIT 500"):
             m = d["mac"] or ""; out.append({**d, "ips": ips[d["id"]][:6], "random": bool(m) and m[1] in "26ae", "online": now - (d["last"] or 0) < 300, "gateway": any(i["ip"] == gw for i in ips[d["id"]]), "paused_until": pauses[m]["until"] if m in pauses else None})
         self.put("devices", out, step=self.cfg["intervals"]["devices"])
+    def home_cards(self):
+        """Own IPv4 addresses on real network cards: not Docker, not a VPN."""
+        cards = {n for n, i in (self.data("host") or {}).get("net", {}).items() if i["physical"]}; return [(a["ip"], a["prefix"]) for a in self.src.addresses() if a["dev"] in cards and ":" not in a["ip"]]
     def do_adguard(self):
         a = self.src.adguard()
         if not a: return self.put("adguard", None, step=60)
@@ -351,5 +363,6 @@ class Hub:
             f = sorted(((os.path.getmtime(p), os.path.getsize(p)) for p in glob.glob(os.path.expanduser(w["path"]), recursive=True) if os.path.isfile(p)), reverse=True); good = next((x for x in f if x[1] >= w.get("min_bytes", 1)), None); late = not good or now - good[0] > w.get("max_age_h", 48) * 3600
             watch.append({"name": w["name"], "last": int(good[0]) if good else None, "bytes": good[1] if good else None, "late": late, "files": len(f)}); self.alerts.observe("backup_late", w["name"], late, "")
         disk = shutil.disk_usage(self.cfg.dir); self.put("meta", {"started": self.started, "db_bytes": self.db.size(), "series": len(self.db.ids), "backups": self.db.q("SELECT * FROM backups ORDER BY t DESC LIMIT 10"), "watch": watch, "free": disk.free, "power": self.db.q("SELECT * FROM power_jobs WHERE state='waiting'")}, step=60)
+        self.alerts.late()
         if not self.src.demo: self.notifier.flush()
         self.incidents_changed()

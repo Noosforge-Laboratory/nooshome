@@ -55,6 +55,14 @@ CREATE INDEX llm_t ON llm(t);
 CREATE TABLE llm_files(path TEXT PRIMARY KEY, pos INTEGER, ino INTEGER);
 CREATE TABLE llm_day(day TEXT, who TEXT, n INTEGER, tin INTEGER, tout INTEGER, usd REAL, PRIMARY KEY(day,who));
 """,
+"""
+ALTER TABLE services ADD COLUMN keyword TEXT DEFAULT '';
+ALTER TABLE services ADD COLUMN shown INTEGER DEFAULT 0;
+""",
+"""
+CREATE TABLE maintenance(id INTEGER PRIMARY KEY, name TEXT, rule TEXT, days TEXT, start INTEGER, minutes INTEGER, actor TEXT, created INTEGER);
+ALTER TABLE incidents ADD COLUMN told INTEGER DEFAULT 1;
+""",
 ]
 DAY = 86400
 RANGES = {"15m": (900, 5), "1h": (3600, 15), "24h": (DAY, 300), "7d": (7 * DAY, 1800), "30d": (30 * DAY, 7200)}
@@ -168,6 +176,10 @@ class Store:
                 if rows and rows[-1][1] is None: rows.pop()        # the bucket being filled right now
             out[name] = {"step": w, "rows": rows}
         return out
+    def uptime(self, name, seconds, now=None):
+        """Share of checks that were answered, in percent. Time without checks (machine off) is left out, not counted as down."""
+        now = int(now or time.time()); rows = [r for r in self.range([name], now - seconds, now + 1, max(60, seconds // 100))[name]["rows"] if r[4]]
+        n = sum(r[4] for r in rows); return round(100 * sum(r[1] * r[4] for r in rows) / n, 2) if n else None
     def procs_at(self, t):
         r = self.one("SELECT t,body FROM procs WHERE t<=? AND t>? ORDER BY t DESC LIMIT 1", (int(t) + 30, int(t) - 180)); return {"t": r["t"], **json.loads(r["body"])} if r else None
     def close(self):

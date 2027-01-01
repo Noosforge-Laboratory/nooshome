@@ -49,15 +49,16 @@ Real screenshots of the demo mode, which uses made-up data.
 
 | Part | What it does |
 |---|---|
-| **Host** | CPU, memory, disks, temperature, programs and systemd services, with history |
+| **Host** | CPU, memory, disks and their health (SMART, needs one small root job), temperature, programs and systemd services, with history |
 | **Machines** | Several machines on one page, with history and alerts. A small agent sends measurements and takes no commands |
 | **Traffic** | Data used per hour, day, month, program and container |
 | **Working now** | Open Claude Code sessions, programs in terminals, SSH connections |
 | **Bots & AI** | Your background bots, Claude tokens per day, bot, model and folder, and which services are working right now. Set up in the [Guide](docs/GUIDE.md) |
 | **Services** | Docker containers and Compose stacks. You see a preview before anything changes, and a failed stack update is rolled back when the old images are available |
-| **Network** | Devices, open ports, every web page this machine serves, router and DNS checks |
+| **Network** | Devices, open ports, every web page this machine serves, router and DNS checks. Wakes a sleeping machine (Wake-on-LAN) |
+| **Uptime** | Checks web pages (also for a text they must contain), ports and DNS, with uptime over 24 hours, 7 and 30 days. An optional read-only status page. Off by default |
 | **AdGuard Home** | Statistics, rules, pause, and a 7-step check for "why do I still see ads?" |
-| **Alerts** | Telegram or webhook, with one message when things recover |
+| **Alerts** | Telegram, ntfy, Discord or webhook, with one message when things recover. Weekly maintenance times keep it quiet |
 | **Terminal** | A shell in the browser, or SSH to a saved machine. Owner only, off by default |
 | **Portal** | Members of your GitHub organisation ask to put a project online. You approve it once, and it runs here in a locked container. Off by default |
 

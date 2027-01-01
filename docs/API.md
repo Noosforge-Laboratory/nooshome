@@ -1,9 +1,10 @@
 # API
 
-JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cookie. Every request that changes something needs a matching `Origin`, `Content-Type: application/json` and the `X-CSRF` header from `/api/me`. Errors are `{"error": "vi\u001fen"}`: Vietnamese and English in one string. Roles: viewer < operator < owner; an operator also needs a grant for each container, unit, `adguard` or `router`.
+JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cookie. Every request that changes something needs a matching `Origin`, `Content-Type: application/json` and the `X-CSRF` header from `/api/me`. Errors are `{"error": "vi\u001fen"}`: Vietnamese and English in one string. Roles: viewer < operator < owner; an operator also needs a grant for each container, unit, `adguard`, `router` or `wake`.
 
 | Method | Path | Role | What it does |
 |---|---|---|---|
+| GET | `/status` | anyone | the status page, only when it is on; `?lang=vi` or `en` |
 | GET | `/api/me` | anyone | who is signed in, CSRF token, language, demo flag |
 | GET | `/api/state` | viewer | latest value of every source, each with its time, source and error |
 | GET | `/api/history` | viewer | series: names, range=15m|1h|24h|7d|30d or start,end; gaps are null |
@@ -24,9 +25,12 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/power/cancel` | owner | cancel a planned shutdown |
 | POST | `/api/incidents/<iid>/ack` | operator |  |
 | POST | `/api/silences` | operator |  |
+| POST | `/api/maintenance` | owner | name, rule or `*`, days (0 is Monday), start `HH:MM` in Vietnam time, minutes |
+| DELETE | `/api/maintenance/<i>` | owner |  |
 | DELETE | `/api/silences/<i>` | operator |  |
 | POST | `/api/rules/<r>` | owner |  |
-| POST | `/api/services` | owner |  |
+| POST | `/api/services` | owner | name, type, target, and optionally container and keyword (http and https) |
+| PATCH | `/api/services/<i>` | owner | keyword, shown (on the status page) |
 | DELETE | `/api/services/<i>` | owner |  |
 | POST | `/api/devices` | operator |  |
 | PATCH | `/api/devices/<i>` | operator |  |
@@ -47,6 +51,7 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | PATCH | `/api/users/<i>` | owner |  |
 | GET | `/api/settings` | owner |  |
 | POST | `/api/settings` | owner |  |
+| POST | `/api/notify/test` | owner | send a test message to every channel that is on; gives the error of each, or null |
 | POST | `/api/backup` | owner | back up now |
 | POST | `/api/automations` | owner |  |
 | DELETE | `/api/automations/<i>` | owner |  |

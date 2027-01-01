@@ -68,6 +68,11 @@ def default_route():
         if f[1] == "00000000" and int(f[3], 16) & 2: return f[0], socket.inet_ntoa(struct.pack("<I", int(f[2], 16)))
     return None, None
 
+DISKS = "/run/nooshome-disks/disks.json"
+def smart():
+    """Health of the disks from the optional root job (deploy/measure-disks.sh), or None when it is not installed or stopped long ago."""
+    try: j = json.loads(read(DISKS)); return j["disks"] if time.time() - j["t"] < 4 * 3600 else None
+    except (ValueError, KeyError, TypeError): return None
 def addresses():
     c, o, _ = run("ip", "-j", "addr")
     try: return [{"dev": i["ifname"], "ip": a["local"], "prefix": a["prefixlen"], "scope": a.get("scope")} for i in json.loads(o) for a in i.get("addr_info", [])]
@@ -119,7 +124,7 @@ def facts():
     osr = dict(l.split("=", 1) for l in read("/etc/os-release").splitlines() if "=" in l); m = re.search(r"model name\s*: (.*)", read("/proc/cpuinfo"))
     return {"hostname": socket.gethostname(), "model": read("/sys/class/dmi/id/product_name").strip(), "cpu": re.sub(r"\(R\)|\(TM\)|CPU|@.*", "", m[1] if m else "").replace("  ", " ").strip(),
             "cores": os.cpu_count(), "os": osr.get("PRETTY_NAME", "").strip('"'), "kernel": os.uname().release, "boot": int(re.search(r"btime (\d+)", read("/proc/stat"))[1]),
-            "container": os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"), "gpu": gpu_note(), "smart": L("Cần quyền root để đọc SMART", "Reading SMART needs root") if shutil.which("smartctl") else L("Chưa cài smartctl", "smartctl is not installed")}
+            "container": os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"), "gpu": gpu_note(), "smart": L("chưa bật, xem hướng dẫn", "not set up, see the guide")}
 def gpu_note():
     if not shutil.which("nvidia-smi"): return None
     c, o, _ = run("nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits", timeout=5)

@@ -1,14 +1,16 @@
 """Optional outgoing messages. Off by default, small text, short queue, limited retries."""
 import http.client, json, os, time, urllib.parse
-from .i18n import pick
+from .i18n import L, pick
+CHANNELS = ("telegram", "webhook", "ntfy", "discord")
+def discord_url(v): u = urllib.parse.urlsplit(v); return u.scheme == "https" and u.netloc in ("discord.com", "discordapp.com") and u.path.startswith("/api/webhooks/")
 class Notifier:
     def __init__(self, cfg, db): self.cfg, self.db = cfg, db
+    def enabled(self): return [ch for ch in CHANNELS if self.cfg["notify"][ch]["enabled"]]
     def push(self, kind, inc):
         n = self.cfg["notify"]; who = inc["target"] or ""
         if any(who == m or who.startswith(m + " ") for m in n["mute"]): return   # still on the Incidents page
         text = ("[OK] " if kind == "resolved" else "[!] ") + pick(inc["title"]) + (f" ({who})" if who else "") + (f": {pick(inc['value'])}" if kind != "resolved" and inc.get("value") else "")
-        for ch in ("telegram", "webhook"):
-            if n[ch]["enabled"]: self.db.run("INSERT INTO outbox(t,channel,body,next) VALUES(?,?,?,0)", (int(time.time()), ch, text[:300]))
+        for ch in self.enabled(): self.db.run("INSERT INTO outbox(t,channel,body,next) VALUES(?,?,?,0)", (int(time.time()), ch, text[:300]))
         self.db.run("DELETE FROM outbox WHERE id NOT IN (SELECT id FROM outbox ORDER BY id DESC LIMIT 100)")
     def flush(self):
         now = int(time.time())
@@ -21,11 +23,25 @@ class Notifier:
         f = self.cfg["notify"]["telegram"].get("token_file")
         if not f: return self.cfg.secret("telegram_token")
         with open(os.path.expanduser(f)) as h: return h.read().strip()
+    def test(self):
+        """Send one message to every channel that is on, now. The reason never contains the address: it may hold a secret."""
+        out = {}
+        for ch in self.enabled():
+            try: self._send(ch, pick(L("Tin thử từ NoosHome", "Test message from NoosHome"))); out[ch] = None
+            except ValueError as e: out[ch] = str(e) if str(e).startswith("HTTP ") else L("chưa điền đủ", "not filled in")
+            except (OSError, http.client.HTTPException) as e: out[ch] = type(e).__name__
+        return out
+    def _request(self, ch, text):
+        n = self.cfg["notify"][ch]; js = {"Content-Type": "application/json"}
+        if ch == "telegram": return f"https://api.telegram.org/bot{self._token()}/sendMessage", json.dumps({"chat_id": n["chat"], "text": text}), js
+        if ch == "discord": return self.cfg.secret("discord_url"), json.dumps({"content": text, "allowed_mentions": {"parse": []}}), js      # a container called @everyone must not call everyone
+        if ch == "ntfy": tok = self.cfg.secret("ntfy_token"); return n["url"], text.encode(), {"Content-Type": "text/plain; charset=utf-8", "Title": "NoosHome", "Priority": "default" if text.startswith("[OK]") else "high", **({"Authorization": "Bearer " + tok} if tok else {})}
+        return n["url"], json.dumps({"source": "nooshome", "text": text}), js
     def _send(self, ch, text):
-        if ch == "telegram": url, body = f"https://api.telegram.org/bot{self._token()}/sendMessage", {"chat_id": self.cfg["notify"]["telegram"]["chat"], "text": text}
-        else: url, body = self.cfg["notify"]["webhook"]["url"], {"source": "nooshome", "text": text}
-        u = urllib.parse.urlsplit(url); c = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.hostname, u.port, timeout=8)
+        url, body, headers = self._request(ch, text); u = urllib.parse.urlsplit(url)
+        if not u.hostname: raise ValueError("address")
+        c = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(u.hostname, u.port, timeout=8)
         try:
-            c.request("POST", u.path or "/", json.dumps(body), {"Content-Type": "application/json"})
-            if c.getresponse().status >= 300: raise ValueError("refused")
+            c.request("POST", (u.path or "/") + ("?" + u.query if u.query else ""), body, headers); s = c.getresponse().status
+            if s >= 300: raise ValueError(f"HTTP {s}")
         finally: c.close()

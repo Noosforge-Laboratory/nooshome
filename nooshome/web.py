@@ -2,15 +2,17 @@
 terminal process (term.py); this file only decides who may reach it."""
 import base64, binascii, getpass, gzip, ipaddress, json, mimetypes, os, queue, re, socket, ssl, sys, threading, time, traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, backup, dnsdiag, host, net, story, term, tokens, working
+from . import __version__, backup, dnsdiag, host, net, status, story, term, tokens, working
 from .actions import Denied
 from .adguard import AdGuardError
+from .alerts import in_window
 from .agents import AgentError
 from .auth import ROLES, AuthError, Locked, hash_password
 from .config import INTERVAL_MIN
 from .db import RANGES
 from .helper import Client as SocketClient, HelperDown, Refused
 from .i18n import L
+from .notify import discord_url
 from .traffic import SPANS
 
 WEB = os.environ.get("NOOSHOME_WEB") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -88,7 +90,7 @@ def procs(h, a, u, q, b):
 @route("GET", "/api/events", "viewer")
 def events(h, a, u, q, b): return a.db.q("SELECT * FROM events WHERE id<? AND (?='' OR kind=?) ORDER BY id DESC LIMIT 100", (int(num(q.get("before", 1e15), 0, 1e15)), q.get("kind", ""), q.get("kind", "")))
 @route("GET", "/api/incidents", "viewer")
-def incidents(h, a, u, q, b): return {"open": a.hub.alerts.open(), "closed": a.db.q("SELECT * FROM incidents WHERE state='resolved' AND fired IS NOT NULL ORDER BY ended DESC LIMIT 100"), "silences": a.db.q("SELECT * FROM silences WHERE end>?", (int(time.time()),)), "rules": list(a.hub.alerts.rules.values())}
+def incidents(h, a, u, q, b): return {"open": a.hub.alerts.open(), "closed": a.db.q("SELECT * FROM incidents WHERE state='resolved' AND fired IS NOT NULL ORDER BY ended DESC LIMIT 100"), "silences": a.db.q("SELECT * FROM silences WHERE end>?", (int(time.time()),)), "maintenance": [{**m, "now": in_window(m, int(time.time()))} for m in a.db.q("SELECT * FROM maintenance ORDER BY start,id")], "rules": list(a.hub.alerts.rules.values())}
 @route("GET", "/api/outages", "viewer")
 def outages(h, a, u, q, b): return a.db.q("SELECT * FROM outages ORDER BY start DESC LIMIT 200")
 @route("GET", "/api/story", "viewer")
@@ -120,6 +122,16 @@ def silence(h, a, u, q, b):
     now = int(time.time()); a.db.run("INSERT INTO silences(rule,target,start,end,reason,actor) VALUES(?,?,?,?,?,?)", (r, text(b.get("target") or "*", 80), now, now + m * 60, text(b.get("reason") or "", 200), u["name"])); a.db.audit(u["name"], "silence.add", r, f"{m} min"); return {"ok": True}
 @route("DELETE", "/api/silences/<i>", "operator")
 def unsilence(h, a, u, q, b, i): a.db.run("DELETE FROM silences WHERE id=?", (int(num(i, 0, 1e12)),)); a.db.audit(u["name"], "silence.remove", i); return {"ok": True}
+@route("POST", "/api/maintenance", "owner")
+def maintenance_add(h, a, u, q, b):
+    r = b.get("rule") or "*"; days = "".join(sorted({str(int(num(d, 0, 6, "days"))) for d in b.get("days") or []})); g = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", str(b.get("start")))
+    if r != "*" and r not in a.hub.alerts.rules: raise Bad(L("Quy tắc không tồn tại", "Unknown rule"))
+    if not days: raise Bad(L("Hãy chọn ít nhất một ngày", "Pick at least one day"))
+    if not g: raise Bad(L("Giờ bắt đầu không hợp lệ", "Bad start time"))
+    if a.db.one("SELECT count(*) n FROM maintenance")["n"] >= 20: raise Bad(L("Tối đa 20 lịch bảo trì", "20 maintenance times at most"))
+    m = int(num(b.get("minutes"), 5, 1440, "minutes")); name = text(b.get("name") or "", 60); i = a.db.run("INSERT INTO maintenance(name,rule,days,start,minutes,actor,created) VALUES(?,?,?,?,?,?,?)", (name, r, days, int(g[1]) * 60 + int(g[2]), m, u["name"], int(time.time())))[1]; a.db.audit(u["name"], "maintenance.add", r, f"{name} {days} {g[0]} {m} min"); return {"id": i}
+@route("DELETE", "/api/maintenance/<i>", "owner")
+def maintenance_del(h, a, u, q, b, i): n = a.db.run("DELETE FROM maintenance WHERE id=?", (int(num(i, 0, 1e12)),))[0]; a.db.audit(u["name"], "maintenance.remove", i); return {"ok": bool(n)}
 @route("POST", "/api/rules/<r>", "owner")
 def rule(h, a, u, q, b, r):
     if r not in a.hub.alerts.rules: raise Bad(L("Quy tắc không tồn tại", "Unknown rule"))
@@ -128,12 +140,24 @@ def rule(h, a, u, q, b, r):
 def service_fields(b):
     kind = b.get("type"); target = text(b.get("target"), 300, "target")
     if not net.valid_target(kind, target): raise Bad(L("Địa chỉ kiểm tra không hợp lệ", "Bad check address"))
-    return text(b.get("name"), 60, "name") or "?", kind, target, text(b.get("host") or "", 60), text(b.get("container") or "", 80), json.dumps([text(x, 60) for x in b.get("depends") or []][:10])
+    return text(b.get("name"), 60, "name") or "?", kind, target, text(b.get("host") or "", 60), text(b.get("container") or "", 80), json.dumps([text(x, 60) for x in b.get("depends") or []][:10]), keyword(kind, b)
+def keyword(kind, b):
+    k = text(b.get("keyword") or "", 100, "keyword")
+    if k and kind not in ("http", "https"): raise Bad(L("Chỉ tìm được từ khoá trong trang http hoặc https", "A keyword only works for an http or https page"))
+    return k
 @route("POST", "/api/services", "owner")
 def service_add(h, a, u, q, b):
     f = service_fields(b)
     if a.db.one("SELECT count(*) n FROM services")["n"] >= 60: raise Bad(L("Tối đa 60 dịch vụ", "60 services at most"))
-    i = a.db.run("INSERT INTO services(name,type,target,host,container,depends,created) VALUES(?,?,?,?,?,?,?)", (*f, int(time.time())))[1]; a.db.audit(u["name"], "service.add", f[0], f[2]); h.later(a.hub.do_services); return {"id": i}
+    i = a.db.run("INSERT INTO services(name,type,target,host,container,depends,keyword,created) VALUES(?,?,?,?,?,?,?,?)", (*f, int(time.time())))[1]; a.db.audit(u["name"], "service.add", f[0], f[2]); h.later(a.hub.do_services); return {"id": i}
+@route("PATCH", "/api/services/<i>", "owner")
+def service_edit(h, a, u, q, b, i):
+    s = a.db.one("SELECT * FROM services WHERE id=?", (int(num(i, 0, 1e12)),)); up = {}
+    if not s: raise Bad(L("Không thấy dịch vụ này", "Unknown service"), 404)
+    if "keyword" in b: up["keyword"] = keyword(s["type"], b)
+    if "shown" in b: up["shown"] = int(bool(b["shown"]))
+    if not up: raise Bad(L("Không có gì để đổi", "Nothing to change"))
+    a.db.run(f"UPDATE services SET {','.join(k + '=?' for k in up)} WHERE id=?", (*up.values(), s["id"])); a.db.audit(u["name"], "service.edit", s["name"], json.dumps(up, ensure_ascii=False)); a.hub.do_services(); return {"ok": True}
 @route("DELETE", "/api/services/<i>", "owner")
 def service_del(h, a, u, q, b, i):
     s = a.db.one("SELECT * FROM services WHERE id=?", (int(num(i, 0, 1e12)),))
@@ -228,7 +252,7 @@ def user_edit(h, a, u, q, b, i):
     if "grants" in b:
         a.db.run("DELETE FROM grants WHERE user_id=?", (i,))
         for r in b["grants"][:200]:
-            if not re.fullmatch(r"(container|unit):[\w.@:-]{1,100}|adguard|router", str(r)): raise Bad(L("Quyền không hợp lệ", "Bad right"))
+            if not re.fullmatch(r"(container|unit):[\w.@:-]{1,100}|adguard|router|wake", str(r)): raise Bad(L("Quyền không hợp lệ", "Bad right"))
             a.db.run("INSERT OR IGNORE INTO grants VALUES(?,?)", (i, r))
     if b.get("revoke") or b.get("disabled"): a.db.run("DELETE FROM sessions WHERE user_id=?", (i,))
     a.db.audit(u["name"], "user.edit", x["name"], json.dumps({k: b[k] for k in ("role", "disabled", "grants", "revoke") if k in b})); return {"ok": True}
@@ -334,7 +358,7 @@ def portal_do(h, a, u, q, b, name, verb):
     except Refused as e: note("refused: " + str(e).split("\x1f")[-1]); raise Bad(str(e), 409)
     note("ok"); return {"ok": True}
 # ---- settings, backups, machines, automation
-def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token")}}
+def shown(a): c = a.cfg; return {**{k: c[k] for k in ("intervals", "adguard", "router", "protect", "backup", "backup_watch", "notify", "power", "probes", "dns_name", "lan", "agents", "status")}, "secrets": {k: bool(c.secret(k)) for k in ("adguard_password", "router_password", "telegram_token", "ntfy_token", "discord_url")}}
 @route("GET", "/api/settings", "owner")
 def settings(h, a, u, q, b): return {**shown(a), "automations": a.db.q("SELECT id,name,container,failures,mode,cooldown,state FROM automations")}
 @route("POST", "/api/settings", "owner")
@@ -348,11 +372,18 @@ def settings_set(h, a, u, q, b):
     if "router" in b: x = b["router"]; p["router"] = {"type": "openwrt" if x.get("type") == "openwrt" else "manual", "url": url(text(x.get("url", ""), 200)), "user": text(x.get("user", ""), 80), "allow_write": bool(x.get("allow_write")), "dhcp_dns": [str(ipaddress.ip_address(i)) for i in x.get("dhcp_dns", [])][:4]}
     if "backup" in b: p["backup"] = {"enabled": bool(b["backup"].get("enabled")), "hour": int(num(b["backup"].get("hour", 3), 0, 23)), "keep": int(num(b["backup"].get("keep", 7), 1, 90))}
     if "power" in b: p["power"] = {"schedule_enabled": bool(b["power"].get("schedule_enabled"))}
+    if "status" in b: p["status"] = {"enabled": bool(b["status"].get("enabled")), "title": text(b["status"].get("title") or "", 60)}
     if "protect" in b: p["protect"] = [text(x, 60).lower() for x in b["protect"]][:50]
-    if "notify" in b: n = b["notify"]; p["notify"] = {"telegram": {"enabled": bool(n["telegram"]["enabled"]), "chat": text(str(n["telegram"].get("chat", "")), 60)}, "webhook": {"enabled": bool(n["webhook"]["enabled"]), "url": url(text(n["webhook"].get("url", ""), 300))}}
-    for k in ("adguard_password", "router_password", "telegram_token"):
+    if "notify" in b: n = b["notify"]; p["notify"] = {"telegram": {"enabled": bool(n["telegram"]["enabled"]), "chat": text(str(n["telegram"].get("chat", "")), 60)}, "webhook": {"enabled": bool(n["webhook"]["enabled"]), "url": url(text(n["webhook"].get("url", ""), 300))}, **({"ntfy": {"enabled": bool(n["ntfy"].get("enabled")), "url": url(text(n["ntfy"].get("url") or "", 300))}} if "ntfy" in n else {}), **({"discord": {"enabled": bool(n["discord"].get("enabled"))}} if "discord" in n else {})}
+    if b.get("discord_url") and not discord_url(text(b["discord_url"], 300)): raise Bad(L("Địa chỉ webhook của Discord không hợp lệ", "Bad Discord webhook address"))
+    if b.get("ntfy_token") and not re.fullmatch(r"[\w.-]{1,200}", str(b["ntfy_token"])): raise Bad(L("Token ntfy không hợp lệ", "Bad ntfy token"))
+    for k in ("adguard_password", "router_password", "telegram_token", "ntfy_token", "discord_url"):
         if isinstance(b.get(k), str) and b[k]: a.cfg.set_secret(k, b[k][:300])
     a.cfg.update(p); a.db.audit(u["name"], "settings", ",".join(sorted(p)) or "secrets"); h.later(a.hub.do_adguard); h.later(a.hub.do_router); return shown(a)
+@route("POST", "/api/notify/test", "owner")
+def notify_test(h, a, u, q, b):
+    if a.hub.src.demo: raise Bad(L("Demo không gửi tin ra ngoài", "The demo sends no messages"), 409)
+    r = a.hub.notifier.test(); a.db.audit(u["name"], "notify.test", ",".join(r), result=json.dumps(r, ensure_ascii=False)); return r
 @route("POST", "/api/backup", "owner")
 def backup_now(h, a, u, q, b): ok = a.hub.make_backup(); a.db.audit(u["name"], "backup", "nooshome", result=str(ok)); a.hub.upkeep(); return {"ok": ok}
 @route("POST", "/api/automations", "owner")
@@ -403,6 +434,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.allowed_host(): self.close_connection = True; return self.body(403, {"error": L("Tên máy trong địa chỉ chưa được cho phép", "This host name is not allowed")})
             if n < 0 or n > 65536 or self.headers.get("Transfer-Encoding"): self.close_connection = True; return self.body(413, {"error": "size"})
             raw = self.rfile.read(n) if n else b""
+            if u.path == "/status" and self.command in ("GET", "HEAD") and a.cfg["status"]["enabled"]:
+                lang = urllib.parse.parse_qs(u.query).get("lang", [""])[-1] or self.headers.get("Accept-Language", "vi")[:2].lower(); return self.body(200, status.page(a.hub, "vi" if lang == "vi" else "en"), "text/html; charset=utf-8")
             if not u.path.startswith("/api/"): return self.static(u.path) if self.command in ("GET", "HEAD") else self.body(405, {"error": "method"})
             user = a.auth.session(self.token()); write = self.command not in ("GET", "HEAD")
             if write:

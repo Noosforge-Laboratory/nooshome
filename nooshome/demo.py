@@ -93,6 +93,8 @@ class DemoSource:
     def processes(self): t = time.time(); return {"count": 214, "top": [{"pid": 1000 + i, "name": n, "mem": int(m * 1e6), "shared": 10**6, "cpu": round(c * (1 + .3 * math.sin(t / 9 + i)), 1), "io": int(c * 1e4), "job": j, "start": 5, "container": None, "unit": None} for i, (n, m, c, j) in enumerate([("photos-ml", 890, 9, None), ("media", 640, 12, None), ("python3", 520, 71, "training"), ("postgres", 310, 1.4, None), ("jupyter-lab", 240, .4, "jupyter"), ("dockerd", 130, .7, None)])]}
     def neighbours(self): return [{"ip": i, "mac": m, "dev": "eth0", "fresh": True, "source": "ARP"} for m, i, _ in DEV]
     def sockets(self): return [{"proto": p, "address": "192.168.50.10", "port": 53, "process": "AdGuardHome", "scope": "lan"} for p in ("tcp", "udp")] + [{"proto": "tcp", "address": "127.0.0.1", "port": 8080, "process": "demo", "scope": "loopback"}]
+    def smart(self): now = int(time.time()); return [{"name": "/dev/nvme0", "model": "Demo SSD 1TB", "passed": True, "temp": 41, "hours": 9120, "wear": 12, "bad": 0, "warning": False, "t": now}, {"name": "/dev/sda", "model": "Demo HDD 8TB", "passed": True, "temp": 36, "hours": 31000, "wear": None, "bad": 8, "warning": False, "t": now}]
+    def wake(self, mac, cards): self.woken = (mac, cards); return len(cards)
     def addresses(self): return [{"dev": "eth0", "ip": "192.168.50.10", "prefix": 24, "scope": "global"}]
     def card_bytes(self, names): self.c = getattr(self, "c", [0, 0]); r = random.Random(); self.c = [self.c[0] + int(2e6 * r.random()), self.c[1] + int(4e5 * r.random())]; return tuple(self.c)
     def wifi_dns(self, dev): return ["192.168.50.10"]
@@ -107,7 +109,7 @@ class DemoSource:
     def lid(self): return {"HandleLidSwitch": "suspend", "HandleLidSwitchExternalPower": "ignore", "IdleAction": "ignore"}
     def ping(self, ip): return {"ok": True, "ms": round(1 + random.random(), 2), "error": None}
     def dns(self): return {"ok": True, "ms": round(6 + random.random() * 9, 1), "error": None, "server": "192.168.50.10", "port": 53, "rcode": "NOERROR", "answers": ["192.0.2.7"]}
-    def check(self, kind, target): bad = "cookbook" in target; return {"ok": not bad, "ms": None if bad else round(14 + random.random() * 20, 1), "code": 502 if bad else 200, "cert": int(time.time()) + (9 if "photos" in target else 60) * 86400 if kind == "https" else None, "error": "HTTP 502" if bad else None}
+    def check(self, kind, target, keyword=""): bad = "cookbook" in target; return {"ok": not bad, "ms": None if bad else round(14 + random.random() * 20, 1), "code": 502 if bad else 200, "cert": int(time.time()) + (9 if "photos" in target else 60) * 86400 if kind == "https" else None, "error": "HTTP 502" if bad else None}
     def adguard(self): return self.ag
     def router(self): return self.rt
 class DemoHelper:
@@ -163,7 +165,7 @@ def fill(db, step=5):
         r = random.Random(t); b = wave(t, phase=.1) ** 2 * (1.5 if t // 86400 % 7 in (2, 3) else 1); rx, tx = int(3e9 * b * r.random() + 2e7), int(4e8 * b * r.random() + 4e6); use.append((t, "if", "eth0", rx, tx)); use.append((t, "wan", "wan", rx * 3, tx * 2))
         use += [(t, "app", n, int(rx * p), int(tx * q)) for n, p, q in (("photos-sync", .46, .1), ("browser", .27, .16), ("backup", .01, .52), ("", .02, .02))] + [(t, "ct", n, int(rx * .02 * (9 - i)), int(tx * .02 * (i + 1))) for i, (n, *_) in enumerate(CT)]
     with db.lock: db.con.execute("BEGIN"); db.con.executemany("INSERT OR REPLACE INTO usage VALUES(?,?,?,?,?)", use); db.con.execute("COMMIT")
-    for n, kind, target, ct in (("Photos", "https", "https://photos.example/", "photos-web"), ("Media", "http", "http://media.example/", "media-server"), ("Cookbook", "http", "http://cookbook.example/", "cookbook"), ("Notes", "http", "http://notes.example/", "notes-app")): db.run("INSERT INTO services(name,type,target,host,container,created) VALUES(?,?,?,?,?,?)", (n, kind, target, "demo-server", ct, now))
+    for n, kind, target, ct in (("Photos", "https", "https://photos.example/", "photos-web"), ("Media", "http", "http://media.example/", "media-server"), ("Cookbook", "http", "http://cookbook.example/", "cookbook"), ("Notes", "http", "http://notes.example/", "notes-app")): db.run("INSERT INTO services(name,type,target,host,container,shown,created) VALUES(?,?,?,?,?,?,?)", (n, kind, target, "demo-server", ct, int(n != "Notes"), now))
     db.run("INSERT INTO incidents(rule,target,title,state,start,fired,ended,value,evidence) VALUES('dns_down','dns',?,'resolved',?,?,?,'','{}')", (L("DNS không phân giải được", "DNS does not resolve"), now - 30000, now - 29900, now - 28500))
     for i, (aid, name, os_, _, _, disks, failed, _) in enumerate(MACHINES): db.run("INSERT OR IGNORE INTO agents(id,name,os,key,created,seen,info) VALUES(?,?,?,'demo',?,?,?)", (aid, name, os_, now - 40 * 86400, now - 2400, json.dumps({"hostname": name, "os": os_ + " 6.8", "uptime": "812000", "last": machine_sample(i, now - 2400), "disks": [{"mount": m, "total": g * 10**9, "free": int(g * 1e9 * (1 - p / 100)), "pct": p} for m, g, p in disks], "failed": failed, "containers": None})))
     for n, user, h in (("nas", "admin", "192.168.50.30"), ("garden-pi", "pi", "192.168.50.31")): db.run("INSERT INTO ssh_hosts(name,user,host,created) VALUES(?,?,?,?)", (n, user, h, now))
