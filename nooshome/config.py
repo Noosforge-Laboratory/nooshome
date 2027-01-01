@@ -18,7 +18,7 @@ DEFAULTS = {
     "protect": [],                                 # MAC/IP that must never be paused
     "backup": {"enabled": True, "hour": 3, "dir": "", "keep": 7},
     "backup_watch": [],                            # {"name","path","max_age_h","min_bytes"}
-    "notify": {"telegram": {"enabled": False, "chat": ""}, "webhook": {"enabled": False, "url": ""}, "ntfy": {"enabled": False, "url": ""}, "discord": {"enabled": False}},
+    "notify": {"telegram": {"enabled": False, "chat": "", "token_file": ""}, "webhook": {"enabled": False, "url": ""}, "ntfy": {"enabled": False, "url": ""}, "discord": {"enabled": False}, "mute": []},      # token_file: read the bot token from there; mute: machines or targets that never send a message
     "power": {"schedule_enabled": False},
     "status": {"enabled": False, "title": ""},     # /status: a read-only page that needs no sign-in and shows chosen services only
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line

@@ -30,6 +30,20 @@ class Plans(unittest.TestCase):
         x.ask_plans(); x.ask_plans(); self.assertEqual(seen, [("/v1/usage", "Bearer sk-secret")], "asked once in ten minutes"); a = x.left["G"]; self.assertEqual((a["total"], a["left"], a["ends"], a["error"]), (50, 31, 1801058116, None)); self.assertEqual(x.left["H"]["error"], "ValueError"); self.assertNotIn("sk-secret", json.dumps(x.left))
         ans[:] = [500, {}]; x.asked -= 700; x.ask_plans(); self.assertEqual((x.left["G"]["left"], x.left["G"]["error"]), (31, "HTTP 500"))
         ans[:] = [200, {"tokens_total": "x", "tokens_remaining": 1}]; x.asked -= 700; x.ask_plans(); self.assertEqual((x.left["G"]["left"], x.left["G"]["error"]), (31, "ValueError"))
+class Warn(AppCase):
+    def body(self): return [r["body"] for r in self.db.q("SELECT body FROM outbox ORDER BY id")]
+    def setUp(self):
+        super().setUp(); self.addCleanup(setattr, self.src, "demo", True); self.src.demo = False; self.cfg.data["notify"]["telegram"] = {"enabled": True, "chat": "1", "token_file": self.tmp.name + "/tok"}; self.db.run("DELETE FROM outbox")
+    def test_plan(self):
+        now = time.time(); p = {"name": "G", "total": 100, "left": 50, "ends": now + 9 * 86400}; self.hub.tokens.left = {"G": p, "H": {"name": "H", "error": "HTTP 500"}}; self.hub.check_plans(); self.assertEqual(self.body(), [])
+        p["left"] = 9; p["ends"] = now + 2.5 * 86400; self.hub.check_plans(); self.hub.check_plans(); self.assertEqual(self.body(), ["[!] Gói token sắp hết (G): còn 9.0 %", "[!] Gói token sắp hết hạn (G): còn 2 ngày"])
+    def test_bot(self):
+        self.cfg.data["bots"] = [{"unit": "a.service", "name": "A"}]; u = {"id": "a.service", "scope": "user", "state": "activating", "result": ""}; self.src.units = lambda: [dict(u)]; self.hub.alerts.set_rule("bot_down", seconds=0); self.hub.do_units(); self.assertEqual(self.body(), ["[!] Bot không chạy (A): activating"])
+        u["state"] = "active"; self.hub.do_units(); self.hub.alerts.clear["bot_down", "A"] -= 40; self.hub.do_units(); self.assertEqual(self.body()[1:], ["[OK] Bot không chạy (A)"])
+    def test_mute_and_token_file(self):
+        self.cfg.data["notify"]["mute"] = ["win"]; n = self.hub.notifier
+        for t in ("win", "win · RAM", "winter"): n.push("firing", {"title": "x", "target": t, "value": ""})
+        self.assertEqual(self.body(), ["[!] x (winter)"]); open(self.tmp.name + "/tok", "w").write("12:ab\n"); self.assertEqual(n._token(), "12:ab"); os.remove(self.tmp.name + "/tok"); n.flush(); self.assertEqual(self.db.one("SELECT tries FROM outbox")["tries"], 1, "a missing file is tried again")
 class Page(AppCase):
     def test_who_may_read(self):
         self.assertEqual(self.user("view")("GET", "/api/bots")[0], 403); self.assertEqual(Client(self.base)("GET", "/api/bots")[0], 401); c = self.user("oper"); tokens.demo(self.db); s, d = c("GET", "/api/bots?span=7d"); self.assertEqual((s, len(d["days"])), (200, 7)); self.assertGreater(d["total"]["n"], 0); self.assertEqual(c("GET", "/api/bots?span=9y")[0], 400)

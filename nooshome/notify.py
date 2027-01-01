@@ -1,5 +1,5 @@
 """Optional outgoing messages. Off by default, small text, short queue, limited retries."""
-import http.client, json, time, urllib.parse
+import http.client, json, os, time, urllib.parse
 from .i18n import L, pick
 CHANNELS = ("telegram", "webhook", "ntfy", "discord")
 def discord_url(v): u = urllib.parse.urlsplit(v); return u.scheme == "https" and u.netloc in ("discord.com", "discordapp.com") and u.path.startswith("/api/webhooks/")
@@ -7,7 +7,9 @@ class Notifier:
     def __init__(self, cfg, db): self.cfg, self.db = cfg, db
     def enabled(self): return [ch for ch in CHANNELS if self.cfg["notify"][ch]["enabled"]]
     def push(self, kind, inc):
-        text = ("[OK] " if kind == "resolved" else "[!] ") + pick(inc["title"]) + (f" ({inc['target']})" if inc["target"] else "")
+        n = self.cfg["notify"]; who = inc["target"] or ""
+        if any(who == m or who.startswith(m + " ") for m in n["mute"]): return   # still on the Incidents page
+        text = ("[OK] " if kind == "resolved" else "[!] ") + pick(inc["title"]) + (f" ({who})" if who else "") + (f": {pick(inc['value'])}" if kind != "resolved" and inc.get("value") else "")
         for ch in self.enabled(): self.db.run("INSERT INTO outbox(t,channel,body,next) VALUES(?,?,?,0)", (int(time.time()), ch, text[:300]))
         self.db.run("DELETE FROM outbox WHERE id NOT IN (SELECT id FROM outbox ORDER BY id DESC LIMIT 100)")
     def flush(self):
@@ -17,6 +19,10 @@ class Notifier:
             except (OSError, ValueError, http.client.HTTPException):
                 if m["tries"] >= 8: self.db.run("DELETE FROM outbox WHERE id=?", (m["id"],)); self.db.event("warn", "notify", f"{m['channel']}: ✕", source="nooshome")
                 else: self.db.run("UPDATE outbox SET tries=tries+1, next=? WHERE id=?", (now + 30 * 2 ** m["tries"], m["id"]))
+    def _token(self):
+        f = self.cfg["notify"]["telegram"].get("token_file")
+        if not f: return self.cfg.secret("telegram_token")
+        with open(os.path.expanduser(f)) as h: return h.read().strip()
     def test(self):
         """Send one message to every channel that is on, now. The reason never contains the address: it may hold a secret."""
         out = {}
@@ -27,7 +33,7 @@ class Notifier:
         return out
     def _request(self, ch, text):
         n = self.cfg["notify"][ch]; js = {"Content-Type": "application/json"}
-        if ch == "telegram": return f"https://api.telegram.org/bot{self.cfg.secret('telegram_token')}/sendMessage", json.dumps({"chat_id": n["chat"], "text": text}), js
+        if ch == "telegram": return f"https://api.telegram.org/bot{self._token()}/sendMessage", json.dumps({"chat_id": n["chat"], "text": text}), js
         if ch == "discord": return self.cfg.secret("discord_url"), json.dumps({"content": text, "allowed_mentions": {"parse": []}}), js      # a container called @everyone must not call everyone
         if ch == "ntfy": tok = self.cfg.secret("ntfy_token"); return n["url"], text.encode(), {"Content-Type": "text/plain; charset=utf-8", "Title": "NoosHome", "Priority": "default" if text.startswith("[OK]") else "high", **({"Authorization": "Bearer " + tok} if tok else {})}
         return n["url"], json.dumps({"source": "nooshome", "text": text}), js

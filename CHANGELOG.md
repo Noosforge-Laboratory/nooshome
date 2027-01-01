@@ -15,6 +15,9 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Wake-on-LAN: wake a machine from the Devices page. Operators need the new `wake` right.
 - Disk health (SMART): temperature, wear and unreadable parts of every disk, with an alert. Needs one small root job, `sudo bash deploy/measure-disks.sh`.
 
+- Alerts when a bot is not running, and when a token plan is almost used up or ends soon.
+- Telegram alerts can read the bot token from a file, show the measured value, and leave out machines that are often off (`notify.mute`).
+
 ### Changed
 - An incident that begins during a silence and is still there afterwards is now reported when the silence ends. Before, nobody was told.
 - Host numbers on an open page are measured every second. History and alerts still use the 5-second samples.

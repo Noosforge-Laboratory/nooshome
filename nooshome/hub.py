@@ -126,6 +126,8 @@ class Hub:
         u = self.src.units(); now = time.monotonic(); seen = {}
         for x in u:
             k = (x["scope"], x["id"]); old, ns = self.unit_cpu.get(k), x.pop("cpu_ns", None); r = host.rate(old[1], ns, now - old[0]) if old else None; x["cpu"] = x.get("cpu") if r is None else round(r / 1e7, 1); seen[k] = (now, ns)
+        for b in self.cfg["bots"]:                            # a bot that keeps restarting is never "failed", so look for "not active"
+            s = next((x["state"] for x in u if x["scope"] == "user" and x["id"] == b["unit"]), "not found"); self.alerts.observe("bot_down", b["name"], s != "active", s)
         self.unit_cpu = seen; self.put("units", {"units": u, "timers": self.src.timers(), "updates": self.src.updates(), "lid": self.src.lid()}, step=30)
         for x in u: self.alerts.observe("unit_failed", x["id"], x["state"] == "failed", x["result"] or "")
     # ---- docker
@@ -159,7 +161,13 @@ class Hub:
             why = [x for x, on in ((L("tự báo là sắp hỏng", "reports that it is failing"), not d["passed"] or d["warning"]), (L(f"{d['bad']} lỗi đọc dữ liệu", f"{d['bad']} unreadable parts"), d["bad"]), (L(f"đã mòn {d['wear']} %", f"{d['wear']} % worn"), (d["wear"] or 0) >= self.alerts.rules["disk_health"]["threshold"])) if on]
             self.alerts.observe("disk_health", d["name"], bool(why), why[0] if why else "", {"series": "disk", "disk": d["name"]})
         self.db.add(int(time.time()), {f"smart.{d['name'].rsplit('/', 1)[-1]}.temp": d["temp"] for d in l or []}, 300)
-    def do_tokens(self): self.tokens.ask_plans(); self.tokens.collect(self.stop.is_set)
+    def check_plans(self):
+        r = self.alerts.rules
+        for n, p in self.tokens.left.items():
+            if p.get("total") is None: continue
+            pct = round(100 * p["left"] / p["total"], 1) if p["total"] else 0; self.alerts.observe("tokens_low", n, pct < r["tokens_low"]["threshold"], L(f"còn {pct} %", f"{pct} % left"))
+            if p["ends"]: d = (p["ends"] - time.time()) / 86400; self.alerts.observe("plan_ends", n, d < r["plan_ends"]["threshold"], L(f"còn {max(0, int(d))} ngày", f"{max(0, int(d))} days left"))
+    def do_tokens(self): self.tokens.ask_plans(); self.check_plans(); self.tokens.collect(self.stop.is_set)
     def do_noospire(self): self.put("noospire", self.helper.call("noospire", timeout=30), step=60)
     # ---- network
     def outage(self, subject, down, reason=""):
