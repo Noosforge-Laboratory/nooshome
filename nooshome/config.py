@@ -18,11 +18,13 @@ DEFAULTS = {
     "protect": [],                                 # MAC/IP that must never be paused
     "backup": {"enabled": True, "hour": 3, "dir": "", "keep": 7},
     "backup_watch": [],                            # {"name","path","max_age_h","min_bytes"}
-    "notify": {"telegram": {"enabled": False, "chat": "", "token_file": ""}, "webhook": {"enabled": False, "url": ""}, "ntfy": {"enabled": False, "url": ""}, "discord": {"enabled": False}, "mute": []},      # token_file: read the bot token from there; mute: machines or targets that never send a message
+    "notify": {"telegram": {"enabled": False, "chat": "", "token_file": ""}, "webhook": {"enabled": False, "url": ""}, "ntfy": {"enabled": False, "url": ""}, "discord": {"enabled": False}, "mute": [], "quiet": {"enabled": False, "from": 23, "to": 7}},      # token_file: read the bot token from there; mute: machines or targets that never send a message; quiet: hours in which only serious alerts are sent, the rest waits
     "power": {"schedule_enabled": False},
     "status": {"enabled": False, "title": ""},     # /status: a read-only page that needs no sign-in and shows chosen services only
     "terminal": {"enabled": False},                # a shell in the browser, Owner only; switched on the command line
     "portal": {"enabled": False, "url": "", "org": "Noosforge-Laboratory", "max_running": 2, "memory_mb": 512, "lock_file": "~/.cache/tmp/noospire-heavy.lock"},      # members' apps; the lock is shared with the CI on this machine
+    "bot": {"enabled": False, "lang": "vi", "digest": ["07:30", "21:00"], "agent": {"enabled": False, "command": "~/.local/bin/claude", "model": "sonnet", "folder": "~", "minutes": 10, "act_minutes": 30, "memory_mb": 1500, "deny": []}, "busy_seconds": 120, "inbox": "~/NoosHome-inbox",     # the Telegram bot; it talks to notify.telegram.chat only
+            "chat": {"url": "https://api.anthropic.com", "model": "claude-sonnet-5-6", "key_file": "", "daily_tokens": 300000, "min_per_call": 0, "search": False}},      # min_per_call: some gateways charge at least this much for every call
     "bots": [],                                    # {"unit","name","tokens":{"type":"sqlite"|"jsonl","path"}}; tokens is optional, see docs/GUIDE.md
     "token_plans": [],                             # {"name","url","key_file","used_by":[]}: how much of a prepaid token plan is left, see docs/GUIDE.md
     "noospire": False,                             # extra page for people who run NoosPire on this machine

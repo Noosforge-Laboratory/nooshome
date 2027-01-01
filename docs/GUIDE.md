@@ -61,6 +61,53 @@ Bật trong Cài đặt, hoặc trong `config.json`. `token_file` cho phép dùn
 ```
 Mất Internet thì tin được gửi khi có mạng lại. Máy chủ tắt hẳn thì không gửi được.
 
+Giờ yên lặng: thêm `"quiet": {"enabled": true, "from": 23, "to": 7}` vào `notify`. Trong khoảng đó chỉ chuyện nghiêm trọng được gửi ngay, phần còn lại chờ tới sáng; sự cố đã tự hết thì bỏ qua.
+
+## Bot Telegram
+Tạo bot với @BotFather, lấy số Telegram ID của bạn, rồi:
+```bash
+./nooshome.sh bot token                     # dán token rồi Enter, token không hiện ra màn hình
+./nooshome.sh bot enable --chat 123456789   # bot chỉ trả lời đúng ID này, trong chat riêng
+./nooshome.sh bot profile                   # đặt ảnh, mô tả và danh sách lệnh
+systemctl --user restart nooshome
+```
+Mở bot, gõ `/menu`. Bot tự gọi ra Telegram nên không mở cổng nào. Tin nhắn vẫn đi qua máy chủ Telegram.
+
+**Ai bấm được gì.** Ai cầm được tài khoản Telegram đó là bấm được mọi nút, nên hãy bật mật khẩu hai lớp cho Telegram. Thao tác có thể gây gián đoạn luôn hiện bản xem trước, nút hết hạn sau 2 phút và chỉ dùng một lần. Bot không mở được terminal, tài khoản, mật khẩu hay cài đặt mạng.
+
+**Cho phép từng thứ.** Nút chỉ chạy với những gì bạn đã cho phép trong shell:
+```bash
+./nooshome.sh allow unit my-bot.service     # khởi động lại, bật, tắt một dịch vụ
+./nooshome.sh allow power                   # tắt, khởi động lại máy; cần bật thêm power.schedule_enabled
+./nooshome.sh allow desk volume             # có sẵn: volume, night, screen
+./nooshome.sh allow desk lamp --file lamp.json
+sudo bash deploy/bot-rights.sh              # RustDesk, WARP, AdGuard và nguồn máy (gỡ: thêm undo)
+```
+`lamp.json` là lệnh cố định của riêng bạn. `ask: true` thì phải xác nhận, `group` là tên máy khác nếu lệnh dành cho máy đó:
+```json
+{"name": "Đèn bàn", "state": ["lamp", "status"], "do": {"on": {"name": "Bật", "run": ["lamp", "on"]}, "off": {"name": "Tắt", "run": ["lamp", "off"], "ask": true}}}
+```
+
+**Chatbot.** Cần khoá API của Claude hoặc cổng tương thích, để trong một file riêng:
+```json
+"bot": {"digest": ["07:30", "21:00"], "chat": {"url": "https://api.anthropic.com", "model": "claude-sonnet-5-6", "key_file": "~/.config/my-bot/llm_key", "daily_tokens": 300000, "min_per_call": 0}}
+```
+Câu hỏi được gửi kèm số đo hiện tại của máy, tên container, dịch vụ và nhắc việc. Nhật ký chỉ gửi khi cần và đã che bí mật. Chatbot không tự chạy thao tác nào, nó chỉ đưa nút cho bạn bấm. Một số cổng trung gian tính mức tối thiểu cho mỗi lượt gọi; đặt số đó vào `min_per_call` để hạn mức ngày đếm đúng.
+
+**Biểu đồ.** Nút 📈 hoặc `/bieudo` gửi ảnh giống trên web. Cần `python3-pil` (Ubuntu Desktop có sẵn); thiếu thì bot vẽ bằng chữ.
+
+**Agent.** Nhắn việc, Claude Code trên máy này làm rồi trả lời. Mặc định tắt, vì nó mở rộng quyền của người cầm tài khoản Telegram: từ vài nút cố định thành gần như mọi việc bạn làm được trên máy.
+```bash
+./nooshome.sh bot agent-on       # tắt: bot agent-off. Cần Claude Code đã đăng nhập ở ~/.local/bin/claude
+```
+- Nhắn bình thường thì chatbot tự giao khi cần, hoặc gõ `/lam việc cần làm`. Trả lời vào tin của agent để nói tiếp.
+- Lúc đầu agent chỉ đọc file, tìm trên web và chạy lệnh không thay đổi gì. Muốn sửa, cài hay chạy gì khác, nó nêu ra trước và bạn bấm **Cho làm**. Sau đó nó chạy ở chế độ auto của Claude Code, cùng với các quy tắc trong cài đặt của bạn.
+- Cả hai bước đều chặn đọc khoá SSH, token, mật khẩu trình duyệt, `.env` và các cuộc trò chuyện Claude khác. Đây là danh sách chặn theo đường dẫn, nên bí mật để ở chỗ lạ thì phải tự thêm vào `bot.agent.deny`. Lệnh đã được duyệt vẫn có thể đọc file theo cách mà danh sách này không thấy.
+- Agent đọc được file và vào được web, nên một trang web xấu có thể tìm cách lừa nó. Hãy đọc kỹ phần nó xin làm trước khi bấm.
+- Nó dùng hạn mức gói Claude của bạn, mỗi lần một việc, tối đa 10 phút khi đọc và 30 phút khi làm.
+
+File gửi cho bot nằm ở `~/NoosHome-inbox` (tối đa 20 MB mỗi file). Ghi chú và nhắc việc nằm trong backup, file thì không.
+
 ## Máy khác
 Trang **Mọi máy** có đủ các bước:
 1. Trên máy chủ: `./nooshome.sh agents enable --address IP` (địa chỉ Wi-Fi hoặc Tailscale của máy chủ), rồi `systemctl --user restart nooshome`. Tường lửa có thể vẫn chặn cổng 8789.

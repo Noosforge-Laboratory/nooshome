@@ -15,10 +15,16 @@ All notable changes to NoosHome are documented here. The format follows [Keep a 
 - Wake-on-LAN: wake a machine from the Devices page. Operators need the new `wake` right.
 - Disk health (SMART): temperature, wear and unreadable parts of every disk, with an alert. Needs one small root job, `sudo bash deploy/measure-disks.sh`.
 
+- Telegram bot, off by default: menus with buttons for the machine, network, Claude sessions, other bots, containers, services, portal, remote access and power. It also has a digest twice a day, notes, reminders, a file inbox, an internet speed test and a chatbot. It answers one Telegram account only, and every change goes through the same preview as on the web. See the [Guide](docs/GUIDE.md).
+- The Telegram bot sends charts as pictures, in the same style as the web page: machine, network, tokens and other machines, from one hour to 30 days. Needs `python3-pil`; without it the charts are text.
+- Optional agent for the Telegram bot: a message can start Claude Code on this machine. It reads and searches right away, and changes something only after the Owner presses a button. Off by default, `nooshome bot agent-on`.
+- Switches for this desk (volume, night light, screen lock) and for your own fixed commands, run by the helper from a closed list.
+- Quiet hours for alerts: at night only serious incidents are sent, the rest waits until morning.
 - Alerts when a bot is not running, and when a token plan is almost used up or ends soon.
 - Telegram alerts can read the bot token from a file, show the measured value, and leave out machines that are often off (`notify.mute`).
 
 ### Changed
+- A planned restart or shutdown now waits at least one minute after it is confirmed, so there is time to cancel.
 - An incident that begins during a silence and is still there afterwards is now reported when the silence ends. Before, nobody was told.
 - Host numbers on an open page are measured every second. History and alerts still use the 5-second samples.
 - Internet, DNS and the router are checked every 10 seconds instead of 30. An alert now needs 7 failures in a row, so it still takes about a minute. Services keep their own 30-second interval.

@@ -3,7 +3,7 @@ import gzip, hashlib, io, json, os, sqlite3, tarfile, tempfile, time
 from . import __version__
 from .i18n import L
 class BackupError(Exception): pass
-FILES = ("nooshome.db", "config.json", "policy.json")
+FILES = ("nooshome.db", "config.json", "policy.json", "bot.db")
 def create(cfg, store, policy_path=None):
     d = cfg.backup_dir; os.makedirs(d, mode=0o700, exist_ok=True); store.flush(); t = int(time.time()); path = os.path.join(d, time.strftime("nooshome-%Y%m%d-%H%M%S", time.gmtime(t)) + f"-{os.urandom(2).hex()}.tar.gz")
     with tempfile.TemporaryDirectory(dir=d) as tmp:
@@ -11,6 +11,9 @@ def create(cfg, store, policy_path=None):
         src = sqlite3.connect(f"file:{store.path}?mode=ro", uri=True); src.backup(out, pages=500, sleep=0.01); src.close()
         out.execute("DELETE FROM sessions"); out.execute("DELETE FROM kv WHERE k='setup'"); out.commit(); out.execute("PRAGMA journal_mode=DELETE"); out.close(); parts = {"nooshome.db": open(db, "rb").read(), "config.json": json.dumps(cfg.data, ensure_ascii=False).encode()}
         if policy_path and os.path.exists(policy_path): parts["policy.json"] = open(policy_path, "rb").read()
+        notes = os.path.join(cfg.dir, "bot", "bot.db")              # notes and reminders of the Telegram bot
+        if os.path.exists(notes):
+            src = sqlite3.connect(f"file:{notes}?mode=ro", uri=True); out = sqlite3.connect(os.path.join(tmp, "bot.db")); src.backup(out); src.close(); out.execute("PRAGMA journal_mode=DELETE"); out.close(); parts["bot.db"] = open(os.path.join(tmp, "bot.db"), "rb").read()
         parts["manifest.json"] = json.dumps({"version": __version__, "t": t, "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in parts.items()}}).encode()
         fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
@@ -37,7 +40,7 @@ def restore(path, target):
     if os.path.exists(target) and os.listdir(target): raise BackupError(L("Thư mục phục hồi phải trống", "The restore folder must be empty"))
     os.makedirs(target, mode=0o700, exist_ok=True)
     for k, v in parts.items():
-        p = os.path.join(target, "helper" if k == "policy.json" else "", k); os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
+        p = os.path.join(target, {"policy.json": "helper", "bot.db": "bot"}.get(k, ""), k); os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
         with os.fdopen(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f: f.write(v)
     con = sqlite3.connect(os.path.join(target, "nooshome.db"))
     try:

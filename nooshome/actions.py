@@ -19,12 +19,12 @@ class Actions:
             self.db.run("UPDATE plans SET status='unknown', done=?, result=? WHERE id=?", (int(time.time()), L("NoosHome bị ngắt khi đang chạy. Hãy xem trạng thái hiện tại", "NoosHome was interrupted during the action. Check the current state"), p["id"])); self.db.audit(p["actor"], f"{p['kind']}.{p['verb']}", p["target"], result="unknown")
     def resource(self, kind, target, name=""): return {"container": f"container:{name}", "unit": f"unit:{target}", "adguard": "adguard", "device": "router"}.get(kind, "owner-only")
     def preview(self, user, kind, target, verb, args=None):
-        args = args or {}; target = str(target)[:200]; f = getattr(self, "pre_" + kind, None) if kind in ("container", "unit", "adguard", "device", "stack", "power") else None
+        args = args or {}; target = str(target)[:200]; f = getattr(self, "pre_" + kind, None) if kind in ("container", "unit", "adguard", "device", "stack", "power", "desk") else None
         if not f: raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
         info = f(target, verb, args)
         if not self.auth.may_act(user["id"], info["resource"]): raise Denied(L("Tài khoản của bạn chưa được cấp quyền này", "Your account does not have this right"))
         pid = secrets.token_hex(16); now = int(time.time()); self.db.run("INSERT INTO plans VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (pid, now, now + TTL, user["id"], user["name"], kind, target, verb, json.dumps({**args, "_": info}), info["fp"], "previewed", None, None))
-        return {"id": pid, "expires": now + TTL, **{k: info[k] for k in ("title", "lines", "undo", "name")}, "resource": info["resource"]}
+        return {"id": pid, "expires": now + TTL, **{k: info[k] for k in ("title", "lines", "undo", "name")}, "resource": info["resource"], "ask": info.get("ask", True)}
     # ---- previews
     def pre_container(self, t, verb, a):
         if verb not in VERB: raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
@@ -84,6 +84,11 @@ class Actions:
         if not now + 60 <= at <= now + 7 * 86400: raise Denied(L("Hãy chọn giờ cách hiện tại từ 1 phút đến 7 ngày", "Pick a time between 1 minute and 7 days from now"))
         up = [c["name"] for c in (self.hub.data("docker") or {}).get("containers", []) if c["state"] == "running"]; dns = any(s["port"] == 53 and s["scope"] in ("lan", "all") for s in (self.hub.data("net") or {}).get("sockets", []))
         return {"resource": "owner-only", "fp": "", "name": "host", "title": L("Khởi động lại máy" if verb == "reboot" else "Tắt máy", "Reboot the machine" if verb == "reboot" else "Shut the machine down"), "lines": [L(f"{len(up)} container đang chạy sẽ dừng: {', '.join(up[:8])}", f"{len(up)} running containers will stop: {', '.join(up[:8])}"), *([L("Máy này đang làm DNS cho mạng nội bộ. Các thiết bị sẽ mất DNS", "This machine serves DNS to the network. Devices will lose DNS")] if dns else []), L("NoosHome cũng dừng theo", "NoosHome stops too")], "undo": L("Hủy được trước giờ hẹn", "Can be cancelled before the time")}
+    def pre_desk(self, t, verb, a):
+        """Sound, lights and other switches of this machine. What exists, and the command behind it, is in the helper's own policy file."""
+        d = next((x for x in self.hub.helper.call("desk_list", timeout=20) if x["id"] == t), None); v = next((x for x in d["verbs"] if x["id"] == verb), None) if d else None
+        if not v: raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
+        return {"resource": "owner-only", "fp": "", "name": d["name"], "title": mix(both(lambda i: half(d["name"], i) + ":"), v["name"]), "lines": [L(f"Trạng thái hiện tại: {half(d['state'], 0)}", f"Current state: {half(d['state'], 1)}")] if d["state"] else [], "undo": "", "ask": v["ask"]}
     # ---- running
     def run(self, user, pid):
         p = self.db.one("SELECT * FROM plans WHERE id=? AND user_id=?", (pid, user["id"])); now = int(time.time())
@@ -154,4 +159,5 @@ class Actions:
     def do_stack(self, p, a):
         r = self.hub.helper.call("stack_apply", timeout=260, name=p["target"], expect=p["expect"], exec_id=p["id"])
         if not r["ok"]: raise Refused(L("Cập nhật lỗi, đã quay về image cũ", "The update failed and was rolled back") if r["rolled_back"] else L("Cập nhật lỗi và không quay lại được, cần xem tay", "The update failed and could not be rolled back, look at it by hand"))
-    def do_power(self, p, a): self.db.run("INSERT INTO power_jobs(verb,at,actor,state) VALUES(?,?,?,'waiting')", (p["verb"], int(a["at"]), p["actor"])); self.hub.upkeep(); return L("Đã hẹn giờ, còn hủy được", "Scheduled, can still be cancelled")
+    def do_desk(self, p, a): r = self.hub.helper.call("desk", timeout=45, target=p["target"], verb=p["verb"], exec_id=p["id"]); return r["state"] or r["out"] or L("Đã làm", "Done")
+    def do_power(self, p, a): self.db.run("INSERT INTO power_jobs(verb,at,actor,state) VALUES(?,?,?,'waiting')", (p["verb"], max(int(a["at"]), int(time.time()) + 60), p["actor"])); self.hub.upkeep(); return L("Đã hẹn giờ, còn hủy được", "Scheduled, can still be cancelled")

@@ -1,0 +1,20 @@
+[Unit]
+Description=NoosHome Telegram bot: menus, digest, reminders and chat for the Owner
+Wants=nooshome.service
+After=nooshome.service
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m nooshome bot-run
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+MemoryMax=120M
+CPUWeight=30
+TasksMax=60
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

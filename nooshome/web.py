@@ -104,6 +104,8 @@ def logs(h, a, u, q, b):
     return {"now": time.time(), "lines": a.hub.helper.call("logs", timeout=15, **args)}
 @route("GET", "/api/audit", "owner")
 def audit(h, a, u, q, b): return a.db.q("SELECT * FROM audit ORDER BY id DESC LIMIT 200")
+@route("GET", "/api/desk", "owner")
+def desk(h, a, u, q, b): return a.hub.helper.call("desk_list", timeout=20)
 # ---- actions
 @route("POST", "/api/plan", "operator")
 def plan(h, a, u, q, b): return a.actions.preview(u, b.get("kind"), b.get("target", ""), b.get("verb"), {**{k: v for k, v in (b.get("args") or {}).items() if k in ("minutes", "rule", "scope", "at", "upstreams")}, "_client": h.peer()})

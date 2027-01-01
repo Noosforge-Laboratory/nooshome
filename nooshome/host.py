@@ -223,7 +223,7 @@ def scope_of(a):
     return "vpn" if re.match(r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c", a) else "lan"
 
 UNIT_KEYS = "Id,Description,ActiveState,SubState,UnitFileState,ActiveEnterTimestampMonotonic,ControlGroup,NRestarts,LoadState,Result,ExecMainStatus,CPUUsageNSec"
-SYSTEM_UNITS = ["docker.service", "AdGuardHome.service", "systemd-resolved.service", "NetworkManager.service", "ssh.service", "tailscaled.service", "cron.service"]
+SYSTEM_UNITS = ["docker.service", "AdGuardHome.service", "systemd-resolved.service", "NetworkManager.service", "ssh.service", "tailscaled.service", "cron.service", "rustdesk.service", "warp-svc.service"]
 def units():
     d = os.path.expanduser("~/.config/systemd/user"); mine = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.endswith(".service") and "@." not in f)
     up = float(read("/proc/uptime", "0").split()[0]); out = []

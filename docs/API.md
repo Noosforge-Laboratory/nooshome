@@ -22,6 +22,7 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | POST | `/api/plan` | operator | preview a change: kind, target, verb, args. Changes nothing |
 | POST | `/api/plan/<pid>/run` | operator | confirm it. Runs once, after checking rights and state again |
 | GET | `/api/plan/<pid>` | operator | progress and result |
+| GET | `/api/desk` | owner | switches allowed for this desk and for fixed commands, with their state |
 | POST | `/api/power/cancel` | owner | cancel a planned shutdown |
 | POST | `/api/incidents/<iid>/ack` | operator |  |
 | POST | `/api/silences` | operator |  |
