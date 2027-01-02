@@ -105,6 +105,7 @@ Câu hỏi được gửi kèm số đo hiện tại của máy, tên container,
 - Cả hai bước đều chặn đọc khoá SSH, token, mật khẩu trình duyệt, `.env` và các cuộc trò chuyện Claude khác. Đây là danh sách chặn theo đường dẫn, nên bí mật để ở chỗ lạ thì phải tự thêm vào `bot.agent.deny`. Lệnh đã được duyệt vẫn có thể đọc file theo cách mà danh sách này không thấy.
 - Agent đọc được file và vào được web, nên một trang web xấu có thể tìm cách lừa nó. Hãy đọc kỹ phần nó xin làm trước khi bấm.
 - Nó dùng hạn mức gói Claude của bạn, mỗi lần một việc, tối đa 10 phút khi đọc và 30 phút khi làm.
+- Muốn nó dùng khoá API thay cho gói Claude thì đặt `bot.agent.key_file` (và `bot.agent.url` nếu đi qua cổng trung gian) trong `config.json`, rồi khởi động lại `nooshome-bot`. Khi đó những gì agent đọc sẽ đi qua máy chủ ấy, chat hết hạn mức ngày thì không tự chuyển sang agent, và qua cổng trung gian thì agent tìm web bằng trang Bing.
 
 **Cloudflare.** Có trên trang web (chỉ Owner) và trong bot. Nối được nhiều tài khoản, xem chung một chỗ. Mỗi tài khoản cần một token riêng, không dùng chung đăng nhập của `wrangler` vì quyền đó quá rộng.
 ```bash

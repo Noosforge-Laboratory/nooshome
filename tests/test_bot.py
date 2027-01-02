@@ -129,6 +129,11 @@ class Handing(BotCase):
         c = self.agent(did("tìm được")); self.bot.chat.list = chat.TOOLS + [chat.AGENT]; self.ai = [sse(tool("hand_over", task="tìm giá RAM"), stop="tool_use")]; self.msg("tìm giá RAM giúp tui"); self.assertEqual(c.tasks, ["tìm giá RAM"]); self.assertEqual(len(self.asked), 1)
         self.ai = [sse(tool("read_log", kind="container", target="photos-web"), stop="tool_use"), sse(tool("hand_over", task="gửi file đi"), stop="tool_use"), sse({"type": "text", "text": "thôi"})]; self.msg("xem log"); self.assertEqual(len(c.calls), 1); self.assertTrue(self.asked[-1][0]["messages"][-1]["content"][0]["is_error"])
     def test_agent_answers_when_the_allowance_is_gone(self): c = self.agent(did("có đây")); self.bot.book.set(self.bot.today(), 10**9); self.msg("chào"); self.assertEqual(c.tasks, ["chào"]); self.assertEqual(self.asked, [])
+    def test_paid_by_key(self):
+        k = os.path.join(self.bot.dir, "a key"); open(k, "w").write("sk-hidden"); c = self.agent(did("một"), did("hai")); g = self.cfg["bot"]["agent"]; g.update(key_file=k, url="https://gate.example/"); self.msg("/lam a"); a = c.calls[0]; s = json.loads(self.flag(a, "--settings"))
+        self.assertEqual((s["apiKeyHelper"], s["env"]), (f"cat '{k}'", {"ANTHROPIC_BASE_URL": "https://gate.example"})); self.assertIn("Read(~/.ssh/**)", s["permissions"]["deny"]); self.assertNotIn("sk-hidden", " ".join(a)); self.assertNotIn("WebSearch", " ".join(a[a.index("--tools"):])); self.assertIn("WebFetch", a[a.index("--allowedTools"):]); self.assertIn("bing.com", self.flag(a, "--append-system-prompt"))
+        self.bot.book.set(self.bot.today(), 10**9); self.msg("chào"); self.assertEqual(len(c.calls), 1); self.assertIn("hết hạn mức", self.tg.last()["text"])      # the same plan pays for both: no way around the daily limit
+        g["url"] = ""; self.msg("/lam b"); self.assertIn("WebSearch", self.flag(c.calls[1], "--tools"))
     def test_stop_and_secrets(self):
         c = self.agent(did("token=abcd1234efgh5678 xong")); self.msg("/lam a"); self.assertNotIn("abcd1234efgh5678", json.dumps(self.tg.sent)); a = self.bot.agent; a.unit = "nooshome-agent-x"; self.tap("gs"); self.assertEqual(c.other[-1][-1], "nooshome-agent-x.service")
     def test_its_own_sessions_are_not_announced(self):
