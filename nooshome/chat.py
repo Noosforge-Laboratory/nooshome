@@ -10,8 +10,8 @@ class ChatError(Exception): pass
 def _obj(need, **p): return {"type": "object", "properties": p, "required": need, "additionalProperties": False}
 _s = lambda d, **k: {"type": "string", "description": d, **k}
 TOOLS = [
-    {"name": "look", "description": "Đọc số liệu chi tiết từ NoosHome khi phần SỐ LIỆU kèm theo câu hỏi chưa đủ. processes: chương trình tốn RAM/CPU nhất. traffic: dùng mạng theo giờ và theo app. history: CPU, RAM 24 giờ qua. incidents: sự cố đang mở và đã đóng. events: nhật ký sự kiện. usage: token Claude theo ngày, model, thư mục. devices: thiết bị trong mạng nhà. portal: app của thành viên. notes: toàn bộ ghi chú và nhắc việc.",
-     "input_schema": _obj(["what"], what=_s("Mục cần đọc", enum=["processes", "traffic", "history", "incidents", "events", "usage", "devices", "portal", "notes"]))},
+    {"name": "look", "description": "Đọc số liệu chi tiết từ NoosHome khi phần SỐ LIỆU kèm theo câu hỏi chưa đủ. processes: chương trình tốn RAM/CPU nhất. traffic: dùng mạng theo giờ và theo app. history: CPU, RAM 24 giờ qua. incidents: sự cố đang mở và đã đóng. events: nhật ký sự kiện. usage: token Claude theo ngày, model, thư mục. devices: thiết bị trong mạng nhà. portal: app của thành viên. cloudflare: Worker, lượt truy cập, lỗi, database D1. notes: toàn bộ ghi chú và nhắc việc.",
+     "input_schema": _obj(["what"], what=_s("Mục cần đọc", enum=["processes", "traffic", "history", "incidents", "events", "usage", "devices", "portal", "cloudflare", "notes"]))},
     {"name": "read_log", "description": "Đọc nhật ký gần nhất của một container hoặc dịch vụ systemd. Dùng khi cần biết vì sao nó lỗi.",
      "input_schema": _obj(["kind", "target"], kind=_s("Loại", enum=["container", "unit"]), target=_s("Tên container, hoặc tên dịch vụ như zalo-bot.service"), lines={"type": "integer", "description": "Số dòng, 20 đến 200, mặc định 80"})},
     {"name": "add_note", "description": "Lưu một ghi chú cho người dùng. Chỉ dùng khi họ muốn lưu hoặc nhớ điều gì.", "input_schema": _obj(["text"], text=_s("Nội dung ghi chú"))},
@@ -19,8 +19,8 @@ TOOLS = [
     {"name": "propose", "description": "Đề xuất một thao tác. Việc này CHƯA chạy gì: người dùng nhận bản xem trước kèm nút và tự bấm. Chỉ đề xuất khi họ yêu cầu làm, và mỗi lần một thao tác. container, unit: start, stop, restart. adguard: pause (kèm minutes 5, 15, 30) hoặc resume. power (target: host): reboot, poweroff. desk: target và verb lấy đúng từ mục desk trong SỐ LIỆU.",
      "input_schema": _obj(["kind", "target", "verb"], kind=_s("Loại", enum=["container", "unit", "adguard", "power", "desk"]), target=_s("Tên container, dịch vụ, hoặc mục desk"), verb=_s("Thao tác"), minutes={"type": "integer", "description": "Chỉ dùng cho adguard pause"})},
 ]
-CHART = {"name": "show_chart", "description": "Gửi ảnh biểu đồ. host: CPU, RAM, swap, nhiệt độ. net: băng thông, dữ liệu đã dùng, độ trễ. token: token Claude mỗi ngày. pc: các máy khác. Dùng khi họ muốn xem biểu đồ hay diễn biến theo thời gian.",
-    "input_schema": _obj(["what"], what=_s("Loại", enum=["host", "net", "token", "pc"]), span=_s("Khoảng thời gian, mặc định 24h", enum=["1h", "24h", "7d", "30d"]))}
+CHART = {"name": "show_chart", "description": "Gửi ảnh biểu đồ. host: CPU, RAM, swap, nhiệt độ. net: băng thông, dữ liệu đã dùng, độ trễ. token: token Claude mỗi ngày. pc: các máy khác. cf: lượt truy cập và lỗi trên Cloudflare. Dùng khi họ muốn xem biểu đồ hay diễn biến theo thời gian.",
+    "input_schema": _obj(["what"], what=_s("Loại", enum=["host", "net", "token", "pc", "cf"]), span=_s("Khoảng thời gian, mặc định 24h", enum=["1h", "24h", "7d", "30d"]))}
 AGENT = {"name": "hand_over", "description": "Giao việc cho agent Claude Code chạy trên chính máy này. Nó tìm được trên web, đọc file và mã nguồn, tra cứu nhiều bước, và sửa file hay chạy lệnh sau khi người dùng bấm duyệt. Dùng khi họ cần thông tin mới trên mạng, hỏi về file hay dự án trên máy, hoặc bảo làm việc gì mà propose không làm được. Nó bắt đầu ngay và tự nhắn kết quả.",
     "input_schema": _obj(["task"], task=_s("Việc cần làm, viết đầy đủ để người chưa đọc cuộc trò chuyện vẫn hiểu, giữ đúng ý người dùng, không thêm việc"), go_on={"type": "boolean", "description": "true nếu đây là phần tiếp của việc agent vừa trả lời"})}
 TOOLS.append(CHART)

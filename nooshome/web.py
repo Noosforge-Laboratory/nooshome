@@ -2,7 +2,7 @@
 terminal process (term.py); this file only decides who may reach it."""
 import base64, binascii, getpass, gzip, ipaddress, json, mimetypes, os, queue, re, socket, ssl, sys, threading, time, traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, backup, dnsdiag, host, net, status, story, term, tokens, working
+from . import __version__, backup, cloud, dnsdiag, host, net, status, story, term, tokens, working
 from .actions import Denied
 from .adguard import AdGuardError
 from .alerts import in_window
@@ -108,7 +108,7 @@ def audit(h, a, u, q, b): return a.db.q("SELECT * FROM audit ORDER BY id DESC LI
 def desk(h, a, u, q, b): return a.hub.helper.call("desk_list", timeout=20)
 # ---- actions
 @route("POST", "/api/plan", "operator")
-def plan(h, a, u, q, b): return a.actions.preview(u, b.get("kind"), b.get("target", ""), b.get("verb"), {**{k: v for k, v in (b.get("args") or {}).items() if k in ("minutes", "rule", "scope", "at", "upstreams")}, "_client": h.peer()})
+def plan(h, a, u, q, b): return a.actions.preview(u, b.get("kind"), b.get("target", ""), b.get("verb"), {**{k: v for k, v in (b.get("args") or {}).items() if k in ("minutes", "rule", "scope", "at", "upstreams", "version")}, "_client": h.peer()})
 @route("POST", "/api/plan/<pid>/run", "operator")
 def run(h, a, u, q, b, pid): return a.actions.run(u, pid)
 @route("GET", "/api/plan/<pid>", "operator")
@@ -270,6 +270,19 @@ def working_(h, a, u, q, b):
 def bots_(h, a, u, q, b):
     if q.get("span", "30d") not in tokens.SPANS: raise Bad(L("Khoảng thời gian không hợp lệ", "Bad range"))
     return {"bots": [{"unit": x["unit"], "name": x["name"], "counts": bool(x.get("tokens"))} for x in a.cfg["bots"]], "today": a.hub.tokens.today(), "plans": list(a.hub.tokens.left.values()), **a.hub.tokens.report(q.get("span", "30d"))}
+@route("GET", "/api/cloudflare", "owner")
+def cloudflare(h, a, u, q, b):
+    """Kept for a minute: each look is several questions to Cloudflare for every account."""
+    s, k = q.get("span", "24h"), a.hub.cf
+    if s not in cloud.SPANS: raise Bad(L("Khoảng thời gian không hợp lệ", "Bad range"))
+    with a.hub.cf_lock:
+        r = k.get(s)
+        if not r or time.time() - r["t"] > 60: r = k[s] = cloud.report(a.hub.clouds, s)
+    return {**r, "limit": a.cfg["cloudflare"]["daily_requests"]}
+@route("GET", "/api/cloudflare/<name>/<acc>/<worker>", "owner")
+def cloudflare_worker(h, a, u, q, b, name, acc, worker):
+    c, acc, w = a.actions._worker(f"{name}/{acc}/{worker}")
+    return {"name": w, "usage": c.usage(acc, time.time() - 86400, w).get(w) or {"requests": 0, "errors": 0, "cpu": 0}, "deployments": c.deployments(acc, w)}
 UNLOCK = 2 * 3600                                          # seconds without a key press before the password is asked again
 def term_gate(h, a, u, unlocked=True):
     """Every terminal request passes here: switched on, not from the Internet, and the password given again in this session."""
