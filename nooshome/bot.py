@@ -111,7 +111,9 @@ class Bot:
             try:
                 with open(os.path.expanduser(c["key_file"])) as f: key = f.read().strip()
             except OSError: print("bot: the chat key could not be read", file=sys.stderr)
-        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None; self.clouds = cloud.load(cfg); self.cf_next = 0
+        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); on = self.c["agent"]["key_file"] and [self.c["agent"]["url"], self.c["agent"]["key_file"]]
+        if self.book.get("agent_on", "") != on: self.book.set("agent", None); self.book.set("agent_on", on)      # a conversation belongs to the account it began with
+        self.jobs, self.mine_sent, self.handed = {}, {}, None; self.clouds = cloud.load(cfg); self.cf_next = 0
     def t(self, vi, en): return vi if self.lang == "vi" else en
     def p(self, s): return pick(s, self.lang)
     def sz(self, n, per=""): return size(n, self.lang, per)
@@ -551,7 +553,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if c and k == "photo" and self.chat and len(b) < 4_000_000: self.talk(c, ("image/jpeg", base64.b64encode(b).decode()))
     # ---- chat
     def talk(self, s, image=None):
-        if self.c["agent"]["enabled"] and not image and (not self.chat or self.chat.left() < max(1, int(self.c["chat"]["min_per_call"] or 0))): return self.work(s)      # no allowance left for the chat: the agent answers instead
+        if self.c["agent"]["enabled"] and not self.c["agent"]["key_file"] and not image and (not self.chat or self.chat.left() < max(1, int(self.c["chat"]["min_per_call"] or 0))): return self.work(s)      # no allowance left for the chat: the agent answers instead, unless it is paid by key too
         if not self.chat: return self.say(self.t("Chatbot chưa được bật. Bạn dùng các nút nhé", "The chat is not set up. Please use the buttons"), [[("🏠 Menu", "n:home")]])
         if not self.talking.acquire(blocking=False): return self.say(self.t("Tui đang trả lời câu trước, chờ chút nhé", "I am still answering, one moment"))
         try:
