@@ -63,6 +63,8 @@ JSON over HTTP. Sign in with `POST /api/login`; the session is an HttpOnly cooki
 | DELETE | `/api/ssh/<i>` | owner |  |
 | GET | `/api/working` | operator | open Claude sessions, programs in terminals, SSH connections; secrets in commands are masked |
 | GET | `/api/bots?span=7d\|30d\|90d` | operator | bots named in the settings, Claude tokens per day, bot, model and folder; no conversation text |
+| GET | `/api/cloudflare?span=24h\|7d\|30d` | owner | every connected Cloudflare account: requests and errors today, Workers, D1 databases and a chart; kept for a minute. An account that fails has only `error` |
+| GET | `/api/cloudflare/<name>/<account>/<worker>` | owner | last 24 hours and the latest deployments. Going back is a plan: kind `cloudflare`, verb `rollback`, args `version` |
 | GET | `/api/terms` | owner | terminals and SSH addresses |
 | POST | `/api/terms/unlock` | owner | the password again; lasts until 2 hours without a key press |
 | POST | `/api/terms/lock` | owner | ask for the password again |

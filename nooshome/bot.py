@@ -111,7 +111,7 @@ class Bot:
             try:
                 with open(os.path.expanduser(c["key_file"])) as f: key = f.read().strip()
             except OSError: print("bot: the chat key could not be read", file=sys.stderr)
-        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None; self.clouds = {n: cloud.Cloud(cfg.secret("cf:" + n)) for n in cfg["cloudflare"]["names"] if cfg.secret("cf:" + n)}; self.cf_next = 0
+        self.chat = ai.Chat(c, key, os.path.join(self.dir, "usage.jsonl"), {"look": self.t_look, "read_log": self.t_log, "add_note": self.t_note, "add_reminder": self.t_remind, "propose": self.t_propose, "show_chart": self.t_chart, "hand_over": self.t_agent}, lambda: self.book.get(self.today(), 0), lambda n: self.book.add(self.today(), n), opener, agent=self.c["agent"]["enabled"]) if key else None; self.agent = agent.Agent(self.c["agent"]); self.jobs, self.mine_sent, self.handed = {}, {}, None; self.clouds = cloud.load(cfg); self.cf_next = 0
     def t(self, vi, en): return vi if self.lang == "vi" else en
     def p(self, s): return pick(s, self.lang)
     def sz(self, n, per=""): return size(n, self.lang, per)
@@ -336,31 +336,23 @@ class Bot:
         if ag: o.append("AdGuard: " + (self.t("đang lọc", "filtering") if ag["protection"] else self.t("đang tạm dừng", "paused")))
         return self.t("🧱 <b>Hạ tầng</b>\n", "🧱 <b>Services</b>\n") + "\n".join(o), [[("🐳 Container", "v:cts"), (self.t("⚙️ Dịch vụ", "⚙️ Units"), "v:units")], [("🚪 Portal", "v:portal"), ("🛡 AdGuard", "v:adguard")], [("☁️ Cloudflare", "v:cf")], [(self.t("💾 Backup ngay", "💾 Back up now"), self.once(self.backup))], self.back(again="infra")]
     # ---- Cloudflare
-    def cf_accounts(self):
+    def cf_accounts(self, f):
         """Every account the tokens can see. One token that stopped working does not hide the others."""
-        out, bad = [], None
-        for n, c in self.clouds.items():
-            try: l = c.accounts(); out += [(self.cf_name(n, a, l), c, a) for a in l]
-            except Refused as e: bad = e
-        if bad and not out: raise bad
+        r = [x for _, x in cloud.each(self.clouds, f)]; out = [y for x in r if isinstance(x, list) for y in x]; bad = [x for x in r if isinstance(x, Refused)]
+        if bad and not out: raise bad[0]
         return out
-    @staticmethod
-    def cf_name(n, a, l): return n if len(l) < 2 else f"{n} · {a['name'][:40]}"      # one sign-in may belong to several accounts
-    @staticmethod
-    def cf_day(now=None): return int(now or time.time()) // DAY * DAY      # Cloudflare counts its days in UTC
     def v_cf(self, a):
         head = "☁️ <b>Cloudflare</b>\n"
         if not self.clouds: return head + self.t("Chưa có tài khoản nào. Trên máy, chạy <code>nooshome cloudflare link</code> để tạo token, rồi <code>nooshome cloudflare add TÊN</code>", "No account yet. On the machine run <code>nooshome cloudflare link</code>, then <code>nooshome cloudflare add NAME</code>"), [self.back("infra")]
         o, rows, top = [], [], self.cfg["cloudflare"]["daily_requests"]
-        for n, c in self.clouds.items():
-            try:
-                l = c.accounts()
-                for acc, name in [(x, self.cf_name(n, x, l)) for x in l]:
-                    u = c.usage(acc["id"], self.cf_day()); w = c.workers(acc["id"]); r, e = (sum(x[k] for x in u.values()) for k in ("requests", "errors"))
+        for n, got in cloud.each(self.clouds, lambda c, a: (c.usage(a["id"], cloud.today()), c.workers(a["id"]))):
+            if isinstance(got, Refused): o.append(f"<b>{E(n)}</b>\n⚠️ {E(self.p(str(got)))}")
+            else:
+                for name, _, acc, (u, w) in got:
+                    r, e = (sum(x[k] for x in u.values()) for k in ("requests", "errors"))
                     o.append(f"<b>{E(name)}</b>\n<pre>{bar(100 * r / top) if top else ''} {short(r)}" + (f" / {short(top)}" if top else "") + self.t(f" lượt\n{e} lỗi · {len(w)} Worker", f" requests\n{e} errors · {len(w)} Workers") + "</pre>")
                     l = [(("🔴 " if (u.get(x["name"]) or {}).get("errors") else "🟢 " if x["name"] in u else "⚪ ") + x["name"] + (f" · {short(u[x['name']]['requests'])}" if x["name"] in u else ""), "v:cfw:" + self.book.ref([n, acc["id"], x["name"]])) for x in sorted(w, key=lambda x: -(u.get(x["name"]) or {"requests": 0})["requests"])][:30]; rows += [l[i:i + 2] for i in range(0, len(l), 2)]
                     rows.append([(f"🗄 D1 {name}", "v:cfd:" + self.book.ref([n, acc["id"]]))])
-            except Refused as x: o.append(f"<b>{E(n)}</b>\n⚠️ {E(self.p(str(x)))}")
         return head + "\n".join(o) + self.t("\n<i>Tính từ 7:00 sáng giờ Việt Nam, lúc Cloudflare sang ngày mới. 🔴 hôm nay có lỗi, ⚪ chưa có lượt nào.</i>", "\n<i>Since 00:00 UTC. 🔴 had errors today, ⚪ no requests yet.</i>"), [*rows, *([[(self.t("📈 Biểu đồ", "📈 Chart"), "c:cf:24h")]] if pics.ready() else []), self.back("infra", "cf")]
     def cf_get(self, ref, n):
         x = self.book.deref(ref)
@@ -391,10 +383,10 @@ class Bot:
         self.cf_next = now + 600; top = self.cfg["cloudflare"]["daily_requests"]
         if not self.on("cf"): return
         night = bool(notify.quiet_end(self.cfg["notify"]["quiet"], now))      # at night: still sent, but without a sound
-        for n, c, a in self.cf_accounts():
-            r = sum(x["requests"] for x in c.usage(a["id"], self.cf_day(now)).values()); k = f"cf80:{a['id']}"
-            if top and r >= .8 * top and self.book.get(k, 0) != self.cf_day(now): self.say(self.t(f"☁️ <b>{E(n)}</b> đã dùng {short(r)} / {short(top)} lượt hôm nay. Hết thì các trang ngừng chạy tới 7:00 sáng.", f"☁️ <b>{E(n)}</b> used {short(r)} of {short(top)} requests today."), [[("☁️ Cloudflare", "n:cf")]], quiet=night); self.book.set(k, self.cf_day(now))
-            for w, u in c.usage(a["id"], now - 1800).items():
+        for n, c, a, (today, recent) in self.cf_accounts(lambda c, a: (c.usage(a["id"], cloud.today(now)), c.usage(a["id"], now - 1800))):
+            r = sum(x["requests"] for x in today.values()); k = f"cf80:{a['id']}"
+            if top and r >= .8 * top and self.book.get(k, 0) != cloud.today(now): self.say(self.t(f"☁️ <b>{E(n)}</b> đã dùng {short(r)} / {short(top)} lượt hôm nay. Hết thì các trang ngừng chạy tới 7:00 sáng.", f"☁️ <b>{E(n)}</b> used {short(r)} of {short(top)} requests today."), [[("☁️ Cloudflare", "n:cf")]], quiet=night); self.book.set(k, cloud.today(now))
+            for w, u in recent.items():
                 k = f"cfe:{a['id']}:{w}"
                 if u["errors"] >= 20 and u["errors"] >= .1 * u["requests"] and now - self.book.get(k, 0) > 6 * HOUR: self.say(self.t(f"🔴 <b>{E(w)}</b> lỗi {u['errors']} trên {u['requests']} lượt trong 30 phút qua", f"🔴 <b>{E(w)}</b>: {u['errors']} of {u['requests']} requests failed in 30 minutes"), [[(self.t("Xem Worker", "See the Worker"), "n:cfw:" + self.book.ref([n, a["id"], w]))]], quiet=night); self.book.set(k, now)
     def backup(self): return self.t("💾 Đã backup và kiểm tra bản sao", "💾 Backup made and checked") if self.post("/api/backup")["ok"] else self.t("⚠️ Backup lỗi, xem trang NoosHome", "⚠️ The backup failed, see NoosHome")
@@ -599,9 +591,9 @@ Files and pictures are saved on the machine. A picture with a caption is read an
             return t("Token Claude", "Claude tokens"), [{"title": t("Mỗi ngày", "Per day"), "note": t("tổng ", "total ") + short(sum(sum(v) for _, v in new)), "unit": "tok", "kind": "bar", "names": [t("gửi vào", "input"), t("trả lời", "output")], "bars": new}, {"title": t("Đọc lại từ bộ nhớ đệm", "Read from cache"), "unit": "tok", "kind": "bar", "names": [""], "bars": [(day(x["day"]), [x["cr"]]) for x in r["days"]]}]
         if what == "cf":
             day = span in ("7d", "30d"); n = {"7d": 7, "30d": 30}.get(span, 24); z = DAY if day else HOUR; end = (int(time.time()) // z + 1) * z; P = []
-            for name, c, a in self.cf_accounts():
+            for name, _, _, got in self.cf_accounts(lambda c, a: c.usage(a["id"], end - n * z, hourly=True)):
                 b = {}
-                for k, u in c.usage(a["id"], end - n * z, hourly=True).items(): x = b.setdefault(k // z * z, [0, 0]); x[0] += u["requests"] - u["errors"]; x[1] += u["errors"]
+                for k, u in got.items(): x = b.setdefault(k // z * z, [0, 0]); x[0] += u["requests"] - u["errors"]; x[1] += u["errors"]
                 l = [(time.strftime("%-d/%-m" if day else "%H", local(i)), b.get(i, [0, 0])) for i in range(end - n * z, end, z)]; P.append({"title": f"{name}: " + t("lượt mỗi ngày" if day else "lượt mỗi giờ", "requests per day" if day else "requests per hour"), "note": t("tổng ", "total ") + short(sum(sum(v) for _, v in l)), "unit": "tok", "kind": "bar", "names": [t("ổn", "fine"), t("lỗi", "errors")], "bars": l})
             return "Cloudflare", P[:6]
         line = lambda title, unit, s, top=None, f=None: {"title": title, "unit": unit, "max": top, "s": s, "f": f}
@@ -685,7 +677,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         if w == "usage": r = self.get("/api/bots", span="7d"); return j({k: r[k] for k in ("today", "days", "models", "who", "folders", "plans")})
         if w == "devices": return j(self.state()[0].get("devices"))
         if w == "portal": return j(self.get("/api/portal"))
-        if w == "cloudflare": return j([{"account": n, "24 giờ": c.usage(a["id"], time.time() - DAY), "workers": c.workers(a["id"]), "d1": c.databases(a["id"])} for n, c, a in self.cf_accounts()]) if self.clouds else "chưa nối tài khoản Cloudflare nào"
+        if w == "cloudflare": return j([{"account": n, **x} for n, _, _, x in self.cf_accounts(lambda c, a: {"24 giờ": c.usage(a["id"], time.time() - DAY), "workers": c.workers(a["id"]), "d1": c.databases(a["id"])})]) if self.clouds else "chưa nối tài khoản Cloudflare nào"
         return j({"notes": self.book.q("SELECT t,body FROM notes ORDER BY id DESC LIMIT 200"), "reminders": self.book.q("SELECT at,body,daily FROM reminders WHERE state='waiting' ORDER BY at")})
     def find(self, kind, name):
         """The name a person or the model used -> what NoosHome calls it."""
@@ -725,7 +717,7 @@ Files and pictures are saved on the machine. A picture with a caption is read an
         us = self.units(d); off = [b["name"] for b in r["bots"] if (us.get(b["unit"]) or {}).get("state") != "active"]; o.append("🤖 " + (self.t("Không chạy: ", "Not running: ") + E(", ".join(off)) if off else self.t(f"Cả {len(r['bots'])} bot đang chạy", f"All {len(r['bots'])} bots are running")))
         if self.clouds:
             try:
-                a = midnight(now) - (0 if evening else DAY); b = a + DAY; u = [v for _, c, x in self.cf_accounts() for k, v in c.usage(x["id"], a, hourly=True).items() if k and k < b]; o.append(f"☁️ {name}: " + self.t(f"{short(sum(x['requests'] for x in u))} lượt, {sum(x['errors'] for x in u)} lỗi", f"{short(sum(x['requests'] for x in u))} requests, {sum(x['errors'] for x in u)} errors"))
+                a = midnight(now) - (0 if evening else DAY); b = a + DAY; u = [v for *_, x in self.cf_accounts(lambda c, x: c.usage(x["id"], a, hourly=True)) for k, v in x.items() if k and k < b]; o.append(f"☁️ {name}: " + self.t(f"{short(sum(x['requests'] for x in u))} lượt, {sum(x['errors'] for x in u)} lỗi", f"{short(sum(x['requests'] for x in u))} requests, {sum(x['errors'] for x in u)} errors"))
             except Refused as x: o.append("☁️ " + E(self.p(str(x))))
         m = d.get("meta") or {}; b = (m.get("backups") or [None])[0]; late = [w["name"] for w in m.get("watch") or [] if w["late"]]
         if b: o.append("💾 " + (self.t("Backup ổn, lúc ", "Backup fine, at ") if b["ok"] else self.t("Backup LỖI lúc ", "Backup FAILED at ")) + clock(b["t"], now) + (self.t(". Quá hạn: ", ". Overdue: ") + E(", ".join(late)) if late else ""))

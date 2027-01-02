@@ -1,6 +1,7 @@
-"""Cloudflare for the Telegram bot: Workers, their requests and errors, databases, and going back to an earlier version.
+"""Cloudflare for the web page and the Telegram bot: Workers, their requests and errors, databases, and going back to an earlier version.
 Each account has an API token of its own, made by the Owner with few rights. Nothing is deployed from here."""
 import calendar, http.client, json, re, time, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from .helper import Refused
 from .i18n import L
 from .tokens import Stay
@@ -14,6 +15,29 @@ def stamp(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def unstamp(s):
     try: return calendar.timegm(time.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S"))
     except ValueError: return None
+
+def load(cfg): return {n: Cloud(cfg.secret("cf:" + n)) for n in cfg["cloudflare"]["names"] if cfg.secret("cf:" + n)}
+def label(n, a, l): return n if len(l) < 2 else f"{n} · {a['name'][:40]}"      # one sign-in may belong to several accounts
+def today(now=None): return int(now or time.time()) // 86400 * 86400             # Cloudflare counts its days in UTC
+def each(clouds, f):
+    """[(token name, its accounts as (label, cloud, account, what f says), or the error)]. All at once: one after the other took 15 s with five."""
+    def one(x):
+        try: l = x[1].accounts(); return x[0], [(label(x[0], a, l), x[1], a, f(x[1], a)) for a in l]
+        except Refused as e: return x[0], e
+    with ThreadPoolExecutor(6) as p: return list(p.map(one, clouds.items()))
+def live(d): return json.dumps(d[0]["versions"]) if d else ""                      # what visitors get now, to notice a change between preview and run
+SPANS = {"24h": (3600, 24), "7d": (86400, 7), "30d": (86400, 30)}
+def report(clouds, span, now=None):
+    """Everything the web page shows. An account that fails has only its name and the error."""
+    now = now or time.time(); z, n = SPANS[span]; end = (int(now) // z + 1) * z; out = []
+    def f(c, a):
+        b = {i: [0, 0] for i in range(end - n * z, end, z)}
+        for k, u in c.usage(a["id"], end - n * z, hourly=True).items():
+            if k and k // z * z in b: x = b[k // z * z]; x[0] += u["requests"] - u["errors"]; x[1] += u["errors"]
+        u = c.usage(a["id"], today(now)); none = {"requests": 0, "errors": 0, "cpu": 0}
+        return {"id": a["id"], "requests": sum(x["requests"] for x in u.values()), "errors": sum(x["errors"] for x in u.values()), "workers": [{**w, **u.get(w["name"], none)} for w in c.workers(a["id"])], "databases": c.databases(a["id"]), "chart": [[k, *v] for k, v in b.items()]}
+    for name, got in each(clouds, f): out += [{"token": name, "name": name, "error": str(got)}] if isinstance(got, Refused) else [{"token": name, "name": l, "error": None, **x} for l, _, _, x in got]
+    return {"t": int(now), "span": span, "accounts": out}
 
 class Cloud:
     def __init__(self, token, url=URL): self._t, self.url, self.open = token, url, urllib.request.build_opener(Stay).open

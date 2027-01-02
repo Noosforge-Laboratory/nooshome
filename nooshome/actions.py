@@ -1,6 +1,7 @@
 """Preview -> check rights -> confirm -> run once -> look again -> write the audit line."""
 import hashlib, json, os, re, secrets, threading, time
 from .adguard import AdGuardError
+from . import cloud
 from .helper import Refused
 from .i18n import L
 from .router import RouterError
@@ -19,7 +20,7 @@ class Actions:
             self.db.run("UPDATE plans SET status='unknown', done=?, result=? WHERE id=?", (int(time.time()), L("NoosHome bị ngắt khi đang chạy. Hãy xem trạng thái hiện tại", "NoosHome was interrupted during the action. Check the current state"), p["id"])); self.db.audit(p["actor"], f"{p['kind']}.{p['verb']}", p["target"], result="unknown")
     def resource(self, kind, target, name=""): return {"container": f"container:{name}", "unit": f"unit:{target}", "adguard": "adguard", "device": "router"}.get(kind, "owner-only")
     def preview(self, user, kind, target, verb, args=None):
-        args = args or {}; target = str(target)[:200]; f = getattr(self, "pre_" + kind, None) if kind in ("container", "unit", "adguard", "device", "stack", "power", "desk") else None
+        args = args or {}; target = str(target)[:200]; f = getattr(self, "pre_" + kind, None) if kind in ("container", "unit", "adguard", "device", "stack", "power", "desk", "cloudflare") else None
         if not f: raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
         info = f(target, verb, args)
         if not self.auth.may_act(user["id"], info["resource"]): raise Denied(L("Tài khoản của bạn chưa được cấp quyền này", "Your account does not have this right"))
@@ -89,6 +90,16 @@ class Actions:
         d = next((x for x in self.hub.helper.call("desk_list", timeout=20) if x["id"] == t), None); v = next((x for x in d["verbs"] if x["id"] == verb), None) if d else None
         if not v: raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
         return {"resource": "owner-only", "fp": "", "name": d["name"], "title": mix(both(lambda i: half(d["name"], i) + ":"), v["name"]), "lines": [L(f"Trạng thái hiện tại: {half(d['state'], 0)}", f"Current state: {half(d['state'], 1)}")] if d["state"] else [], "undo": "", "ask": v["ask"]}
+    def _worker(self, t):
+        n, acc, w = (t.split("/") + ["", ""])[:3]; c = self.hub.clouds.get(n)
+        if not c or not re.fullmatch(r"[0-9a-f]{32}", acc) or not re.fullmatch(r"[\w-]{1,80}", w): raise Denied(L("Không thấy Worker này", "Worker not found"))
+        return c, acc, w
+    def pre_cloudflare(self, t, verb, a):
+        """Back to a version that was live before. Nothing new is ever deployed from here."""
+        if verb != "rollback": raise Denied(L("Thao tác không được hỗ trợ", "Unsupported action"))
+        c, acc, w = self._worker(t); d = c.deployments(acc, w); v = str(a.get("version")); cur = d[0]["versions"] if d else []
+        if cur == [(v, 100)] or not any(x["versions"] == [(v, 100)] for x in d[1:]): raise Denied(L("Không quay về bản này được", "This version cannot be restored"))
+        return {"resource": "owner-only", "fp": cloud.live(d), "name": w, "title": L(f"Đưa {w} về bản {v[:8]}", f"Roll {w} back to {v[:8]}"), "lines": [L(f"Đang chạy: {cur[0][0][:8]}", f"Running now: {cur[0][0][:8]}"), L("Người đang dùng trang thấy thay đổi ngay", "Visitors see the change at once"), L("Dữ liệu D1, KV, R2 giữ nguyên, không quay lại theo", "Data in D1, KV and R2 stays as it is")], "undo": L(f"Chọn lại bản {cur[0][0][:8]}", f"Pick {cur[0][0][:8]} again")}
     # ---- running
     def run(self, user, pid):
         p = self.db.one("SELECT * FROM plans WHERE id=? AND user_id=?", (pid, user["id"])); now = int(time.time())
@@ -160,4 +171,10 @@ class Actions:
         r = self.hub.helper.call("stack_apply", timeout=260, name=p["target"], expect=p["expect"], exec_id=p["id"])
         if not r["ok"]: raise Refused(L("Cập nhật lỗi, đã quay về image cũ", "The update failed and was rolled back") if r["rolled_back"] else L("Cập nhật lỗi và không quay lại được, cần xem tay", "The update failed and could not be rolled back, look at it by hand"))
     def do_desk(self, p, a): r = self.hub.helper.call("desk", timeout=45, target=p["target"], verb=p["verb"], exec_id=p["id"]); return r["state"] or r["out"] or L("Đã làm", "Done")
+    def do_cloudflare(self, p, a):
+        c, acc, w = self._worker(p["target"]); v = a["version"]
+        if cloud.live(c.deployments(acc, w)) != p["expect"]: raise Refused(L("Worker vừa có bản khác được đưa lên, nên chưa làm gì", "Someone deployed in the meantime, so nothing was done"))
+        c.roll(acc, w, v); self.hub.cf.clear()
+        if c.deployments(acc, w)[0]["versions"] != [(v, 100)]: raise Refused(L("Cloudflare đã nhận nhưng chưa thấy đổi, hãy xem lại sau ít phút", "Cloudflare accepted it but the change is not visible yet, look again in a few minutes"))
+        return L(f"Đang chạy bản {v[:8]}", f"Now running {v[:8]}")
     def do_power(self, p, a): self.db.run("INSERT INTO power_jobs(verb,at,actor,state) VALUES(?,?,?,'waiting')", (p["verb"], max(int(a["at"]), int(time.time()) + 60), p["actor"])); self.hub.upkeep(); return L("Đã hẹn giờ, còn hủy được", "Scheduled, can still be cancelled")

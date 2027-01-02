@@ -22,6 +22,23 @@ def host_sample(t):
     return {"t": int(t), "gap": 0, "cpu": round(cpu, 1), "iowait": round(r.random() * 3, 1), "cores": [round(max(0, min(100, cpu + r.uniform(-9, 14))), 1) for _ in range(8)], "load": [round(cpu / 14, 2), round(cpu / 15, 2), round(cpu / 16, 2)], "mem": {"total": tot, "available": int(av), "free": int(av - cache * .8), "cache": int(cache), "used": int(tot - av - cache * .2), "swap_total": 4 * GB, "swap_used": int(.3 * GB)},
             "psi": {"cpu": round(busy * 3, 2), "memory": 0.0, "io": round(r.random(), 2)}, "oom": 0, "disks": [{"mount": "/", "dev": "/dev/demo1", "fs": "ext4", "total": 512 * 10**9, "free": 210 * 10**9, "used": 302 * 10**9, "pct": 59.0, "inodes": 12.0}, {"mount": "/data", "dev": "/dev/demo2", "fs": "ext4", "total": 4000 * 10**9, "free": 420 * 10**9, "used": 3580 * 10**9, "pct": 89.5, "inodes": 4.0}],
             "io": {"read": 4e6 * busy, "write": 1.5e6 * r.random()}, "net": {"eth0": {"rx": int(t) * 800000, "tx": int(t) * 90000, "physical": True, "kind": "ethernet", "up": True, "mac": "02:00:00:00:00:01", "rx_rate": rx, "tx_rate": tx}}, "route": {"dev": "eth0", "gateway": "192.168.50.1"}, "temp": round(41 + cpu / 3, 1), "power": {"ac": True, "battery": 97, "charging": True}, "uptime": int(t % 900000)}
+class DemoCloud:
+    """Two made-up Cloudflare accounts. Going back to an older version works, but only in memory."""
+    names = (("shop", "blog", "api", "old-landing"), ("signup", "club-site"))
+    def __init__(self, i): self.i, self.live = i, {w: [f"{k + 1:08x}-0000-4000-8000-{i:012x}" for k in (2, 1, 0)] for w in self.names[i]}
+    def accounts(self): return [{"id": str(self.i + 1) * 32, "name": ("Studio", "Club")[self.i]}]
+    def workers(self, acc): return [{"name": w, "deployed": int(time.time()) - 86400 * (k + 1) * 3} for k, w in enumerate(sorted(self.live))]
+    def databases(self, acc): return [{"name": ("orders", "members")[self.i], "size": (48, 3)[self.i] * 10**6}]
+    def deployments(self, acc, w): return [{"t": int(time.time()) - 86400 * (k * 4 + 3), "versions": [(v, 100)], "note": ("Faster search", "New footer", "First version")[min(k, 2)], "source": "wrangler"} for k, v in enumerate(self.live.get(w, []))]
+    def roll(self, acc, w, v): self.live[w].insert(0, v)
+    def usage(self, acc, since, worker=None, hourly=False):
+        out = {}; now = time.time()
+        for t in range(int(since) // 3600 * 3600, int(now), 3600):
+            for k, w in enumerate(self.names[self.i]):
+                n = 0 if w == "old-landing" else int((900 - 260 * k) * (.2 + wave(t, phase=.1)) / (self.i * 3 + 1)); bad = n // 90 if w == "api" else 0
+                if not n or (worker and w != worker): continue
+                o = out.setdefault(t if hourly else w, {"requests": 0, "errors": 0, "cpu": 0}); o["requests"] += n; o["errors"] += bad; o["cpu"] = max(o["cpu"], 4000 + 2500 * k)
+        return out
 class FakeAdGuard:
     def __init__(self): self.user_rules, self.until = ["||ads.example^", "@@||cdn.example^"], 0
     def on(self): return time.time() >= self.until

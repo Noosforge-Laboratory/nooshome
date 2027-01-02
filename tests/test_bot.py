@@ -1,4 +1,4 @@
-import json, os, tempfile, threading, time, unittest, urllib.request
+import json, os, tempfile, threading, time, unittest, unittest.mock, urllib.request
 from util import AppCase, FakeHTTP
 from nooshome import agent, backup, bot, chat, cloud, gate, notify, pics, speedtest
 from nooshome.helper import Helper, Refused
@@ -166,13 +166,20 @@ class Cloudflare(BotCase):
         if pics.ready(): self.tap("c:cf:7d"); self.assertEqual(self.tg.sent[-1][0], "sendPhoto")
         self.assertIn("☁️ Hôm nay: 90 lượt, 2 lỗi", self.bot.digest(True)); self.assertNotIn("cf-secret-token", json.dumps([p for _, p in self.tg.sent], default=str))
     def test_many_accounts(self):
-        self.more = [{"id": "b" * 32, "name": "Club"}]; self.bot.clouds["shop"] = cloud.Cloud("cf-secret-token", self.cfsrv.url); self.tap("v:cf"); t = self.tg.last()["text"]; [self.assertIn(x, t) for x in ("lab · Lab", "lab · Club", "shop · Lab", "shop · Club")]; self.assertEqual(len(self.bot.cf_accounts()), 4); self.tap(self.button("www")); self.assertIn("sửa chữ", self.tg.last()["text"])
+        self.more = [{"id": "b" * 32, "name": "Club"}]; self.bot.clouds["shop"] = cloud.Cloud("cf-secret-token", self.cfsrv.url); self.tap("v:cf"); t = self.tg.last()["text"]; [self.assertIn(x, t) for x in ("lab · Lab", "lab · Club", "shop · Lab", "shop · Club")]; self.assertEqual(len(self.bot.cf_accounts(lambda c, a: None)), 4); self.tap(self.button("www")); self.assertIn("sửa chữ", self.tg.last()["text"])
+    def test_accounts_are_asked_together_and_one_bad_token_hides_nothing(self):
+        both = threading.Barrier(2); ask = cloud.Cloud.accounts
+        def accounts(c): both.wait(5); return ask(c)                # fails unless both are asked at the same time
+        self.bot.clouds["shop"] = cloud.Cloud("cf-secret-token", self.cfsrv.url)
+        with unittest.mock.patch.object(cloud.Cloud, "accounts", accounts): self.tap("v:cf"); self.assertEqual(self.tg.last()["text"].count("90 / 100k"), 2)
+        def broken(c, *a, **k): raise Refused("expired")
+        self.bot.clouds["shop"].accounts = lambda: broken(0); self.tap("v:cf"); t = self.tg.last()["text"]; self.assertIn("90 / 100k", t); self.assertIn("expired", t); self.assertIn("90 lượt, 2 lỗi", self.bot.digest(True))
     def test_roll_back_needs_the_button_and_works_once(self):
         self.tap("v:cf"); self.tap(self.button("www")); self.tap(self.button("Về bản")); self.assertEqual(self.posts, []); go = self.button("Chuyển về"); self.tap(go); self.assertEqual(self.posts[0]["versions"], [{"percentage": 100, "version_id": V1}]); self.assertNotIn("force", self.posts[0]); self.assertIn("✅", self.tg.last()["text"]); self.tap(go); self.assertEqual(len(self.posts), 1)
     def test_no_roll_back_after_someone_deployed(self): self.tap("v:cf"); self.tap(self.button("www")); self.tap(self.button("Về bản")); go = self.button("Chuyển về"); self.live.insert(0, "33333333-0000-4000-8000-000000000003"); self.tap(go); self.assertEqual(self.posts, []); self.assertIn("bản khác", self.tg.last()["text"])
     def test_errors_from_cloudflare(self): self.bad = 403; self.tap("v:cf"); self.assertIn("không đủ quyền", self.tg.last()["text"]); self.bad = 400; self.tap("v:cf"); self.assertIn("secret has changed", self.tg.last()["text"]); self.assertIn("☁️", self.bot.digest(False))
     def test_watch(self):
-        now = bot.Bot.cf_day() + 40000; self.bot.cf_watch(now); self.assertEqual(self.tg.sent, []); self.reqs, self.errs = 85000, 30000; self.bot.cf_watch(now + 60); self.assertEqual(self.tg.sent, []); self.bot.cf_watch(now + 700); self.assertEqual(len(self.tg.sent), 2); self.bot.cf_watch(now + 1400); self.assertEqual(len(self.tg.sent), 2)
+        now = cloud.today() + 40000; self.bot.cf_watch(now); self.assertEqual(self.tg.sent, []); self.reqs, self.errs = 85000, 30000; self.bot.cf_watch(now + 60); self.assertEqual(self.tg.sent, []); self.bot.cf_watch(now + 700); self.assertEqual(len(self.tg.sent), 2); self.bot.cf_watch(now + 1400); self.assertEqual(len(self.tg.sent), 2)
         self.bot.book.set("on:cf", False); self.bot.book.set(f"cf80:{A}", 0); self.bot.cf_watch(now + 2100); self.assertEqual(len(self.tg.sent), 2)
     def test_nothing_connected(self): self.bot.clouds = {}; self.tap("v:cf"); self.assertIn("nooshome cloudflare link", self.tg.last()["text"]); self.bot.cf_watch(); self.assertEqual(len(self.tg.sent), 1 + 1)
 class Keeping(BotCase):

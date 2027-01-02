@@ -21,11 +21,11 @@ def app(cfg, demo=False):
     db = store(cfg); auth = Auth(db)
     if db.kv("installed") is None: db.set_kv("installed", int(time.time()))
     if demo:
-        from .demo import DemoHelper, DemoSource, fill
+        from .demo import DemoCloud, DemoHelper, DemoSource, fill
         from . import tokens
         if not db.ids: fill(db)
         tokens.demo(db); cfg.data["bots"] = [{"unit": "family-bot.service", "name": "Demo family bot", "tokens": {"type": "jsonl", "path": ""}}]
-        hub = Hub(cfg, db, DemoHelper(), DemoSource())
+        hub = Hub(cfg, db, DemoHelper(), DemoSource()); hub.clouds = {"studio": DemoCloud(0), "club": DemoCloud(1)}
         hub.tokens.left = {"Demo": {"name": "Demo plan", "used_by": ["Demo family bot"], "total": 50_000_000, "left": 31_000_000, "ends": int(time.time()) + 27 * 86400, "t": int(time.time()), "error": None}}
     else: hub = Hub(cfg, db)
     return web.App(cfg, db, auth, hub, Actions(hub, auth))
@@ -66,7 +66,7 @@ def main():
     x = s.add_parser("demo", help="made-up data in a separate folder"); x.add_argument("--port", type=int, default=8786); x.add_argument("--keep", help="folder to keep the demo database in")
     s.add_parser("term", help="run the process that owns the terminals"); x = s.add_parser("terminal", help="a shell in the browser for the Owner, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("portal-run", help="run the process that builds and runs members' apps"); x = s.add_parser("portal", help="members' apps through a portal on the internet, off by default"); x.add_argument("state", choices=["enable", "disable", "key"], help="key: print the shared key, for a pipe into the portal's settings"); x.add_argument("--url")
-    x = s.add_parser("cloudflare", help="Cloudflare accounts for the Telegram bot"); x.add_argument("what", choices=["link", "add", "remove"], help="link: where to make a token; add: read it from standard input"); x.add_argument("name", nargs="?")
+    x = s.add_parser("cloudflare", help="Cloudflare accounts for the web page and the Telegram bot"); x.add_argument("what", choices=["link", "add", "remove"], help="link: where to make a token; add: read it from standard input"); x.add_argument("name", nargs="?")
     s.add_parser("bot-run", help="run the Telegram bot"); x = s.add_parser("bot", help="Telegram bot, off by default"); x.add_argument("state", choices=["enable", "disable", "token", "profile", "agent-on", "agent-off"], help="agent-on: let messages start Claude Code on this machine, which reads freely and changes things only after you press a button; token: read the bot's token from standard input; profile: set its commands, description and picture"); x.add_argument("--chat", help="your own Telegram id; the bot answers nobody else")
     x = s.add_parser("noospire", help="extra page about NoosPire containers, off by default"); x.add_argument("state", choices=["enable", "disable"])
     s.add_parser("helper", help="run the helper that may use Docker"); s.add_parser("setup-code", help="one-time code for the first Owner"); s.add_parser("backup"); s.add_parser("check", help="read-only look at this machine"); s.add_parser("cost", help="storage used per day")
@@ -164,7 +164,7 @@ def main():
             if not l: sys.exit("this token sees no account")
             cfg.set_secret("cf:" + a.name, k); cfg.update({"cloudflare": {"names": [*[x for x in c if x != a.name], a.name]}}); out("OK: " + ", ".join(x["name"] for x in l))
         else: cfg.set_secret("cf:" + a.name, ""); cfg.update({"cloudflare": {"names": [x for x in c if x != a.name]}}); out("OK")
-        subprocess.run(["systemctl", "--user", "try-restart", "nooshome-bot"])
+        subprocess.run(["systemctl", "--user", "try-restart", "nooshome", "nooshome-bot"])
     elif a.cmd == "noospire": cfg.update({"noospire": a.state == "enable"}); out("Khởi động lại NoosHome để áp dụng. / Restart NoosHome to apply.")
     elif a.cmd == "terminal":
         on = a.state == "enable"; cfg.update({"terminal": {"enabled": on}}); r = subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "nooshome-term"]).returncode
