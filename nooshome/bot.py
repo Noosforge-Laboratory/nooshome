@@ -340,10 +340,12 @@ class Bot:
         """Every account the tokens can see. One token that stopped working does not hide the others."""
         out, bad = [], None
         for n, c in self.clouds.items():
-            try: out += [(n, c, a) for a in c.accounts()]
+            try: l = c.accounts(); out += [(self.cf_name(n, a, l), c, a) for a in l]
             except Refused as e: bad = e
         if bad and not out: raise bad
         return out
+    @staticmethod
+    def cf_name(n, a, l): return n if len(l) < 2 else f"{n} · {a['name'][:40]}"      # one sign-in may belong to several accounts
     @staticmethod
     def cf_day(now=None): return int(now or time.time()) // DAY * DAY      # Cloudflare counts its days in UTC
     def v_cf(self, a):
@@ -352,11 +354,12 @@ class Bot:
         o, rows, top = [], [], self.cfg["cloudflare"]["daily_requests"]
         for n, c in self.clouds.items():
             try:
-                for acc in c.accounts():
+                l = c.accounts()
+                for acc, name in [(x, self.cf_name(n, x, l)) for x in l]:
                     u = c.usage(acc["id"], self.cf_day()); w = c.workers(acc["id"]); r, e = (sum(x[k] for x in u.values()) for k in ("requests", "errors"))
-                    o.append(f"<b>{E(n)}</b>\n<pre>{bar(100 * r / top) if top else ''} {short(r)}" + (f" / {short(top)}" if top else "") + self.t(f" lượt\n{e} lỗi · {len(w)} Worker", f" requests\n{e} errors · {len(w)} Workers") + "</pre>")
+                    o.append(f"<b>{E(name)}</b>\n<pre>{bar(100 * r / top) if top else ''} {short(r)}" + (f" / {short(top)}" if top else "") + self.t(f" lượt\n{e} lỗi · {len(w)} Worker", f" requests\n{e} errors · {len(w)} Workers") + "</pre>")
                     l = [(("🔴 " if (u.get(x["name"]) or {}).get("errors") else "🟢 " if x["name"] in u else "⚪ ") + x["name"] + (f" · {short(u[x['name']]['requests'])}" if x["name"] in u else ""), "v:cfw:" + self.book.ref([n, acc["id"], x["name"]])) for x in sorted(w, key=lambda x: -(u.get(x["name"]) or {"requests": 0})["requests"])][:30]; rows += [l[i:i + 2] for i in range(0, len(l), 2)]
-                    rows.append([(f"🗄 D1 {n}", "v:cfd:" + self.book.ref([n, acc["id"]]))])
+                    rows.append([(f"🗄 D1 {name}", "v:cfd:" + self.book.ref([n, acc["id"]]))])
             except Refused as x: o.append(f"<b>{E(n)}</b>\n⚠️ {E(self.p(str(x)))}")
         return head + "\n".join(o) + self.t("\n<i>Tính từ 7:00 sáng giờ Việt Nam, lúc Cloudflare sang ngày mới. 🔴 hôm nay có lỗi, ⚪ chưa có lượt nào.</i>", "\n<i>Since 00:00 UTC. 🔴 had errors today, ⚪ no requests yet.</i>"), [*rows, *([[(self.t("📈 Biểu đồ", "📈 Chart"), "c:cf:24h")]] if pics.ready() else []), self.back("infra", "cf")]
     def cf_get(self, ref, n):

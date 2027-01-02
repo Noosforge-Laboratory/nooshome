@@ -146,12 +146,12 @@ class Charts(BotCase):
 A, V1, V2 = "a" * 32, "11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"
 class Cloudflare(BotCase):
     def setUp(self):
-        super().setUp(); self.live = [V2]; self.posts = []; self.bad = 0; self.reqs, self.errs = 90, 2
+        super().setUp(); self.live = [V2]; self.more = []; self.posts = []; self.bad = 0; self.reqs, self.errs = 90, 2
         def f(m, p, b, h):
             self.assertEqual(h["Authorization"], "Bearer cf-secret-token"); ok = lambda r: (200, {"success": True, "errors": [], "result": r, "result_info": {"total_pages": 1}})
             if self.bad: return self.bad, {"success": False, "errors": [{"message": "secret has changed"}]}
             p = p.split("?")[0]
-            if p == "/accounts": return ok([{"id": A, "name": "Lab"}])
+            if p == "/accounts": return ok([{"id": A, "name": "Lab"}, *self.more])
             if p == "/graphql": v = json.loads(b); t = cloud.stamp(time.time() // 3600 * 3600); return 200, {"errors": None, "data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": [{"sum": {"requests": self.reqs, "errors": self.errs}, "quantiles": {"cpuTimeP99": 12000}, "dimensions": {"datetimeHour": t} if "datetimeHour" in v["query"] else {"scriptName": "www"}}]}]}}}
             if p.endswith("/workers/workers"): return ok([{"name": "www", "deployed_on": "2027-01-01T10:00:00Z"}, {"name": "idle <x>", "deployed_on": None}])
             if p.endswith("/d1/database"): return ok([{"name": "main", "file_size": 2_000_000}])
@@ -165,6 +165,8 @@ class Cloudflare(BotCase):
         self.tap("v:cf"); t = self.tg.last()["text"]; self.assertIn("90 / 100k", t); self.tap(self.button("www")); self.assertIn("sửa chữ", self.tg.last()["text"]); self.assertIn("12 ms", self.tg.last()["text"]); self.tap("v:cf"); self.tap(self.button("D1")); self.assertIn("2,0 MB", self.tg.last()["text"]); self.assertEqual(self.posts, [])
         if pics.ready(): self.tap("c:cf:7d"); self.assertEqual(self.tg.sent[-1][0], "sendPhoto")
         self.assertIn("☁️ Hôm nay: 90 lượt, 2 lỗi", self.bot.digest(True)); self.assertNotIn("cf-secret-token", json.dumps([p for _, p in self.tg.sent], default=str))
+    def test_many_accounts(self):
+        self.more = [{"id": "b" * 32, "name": "Club"}]; self.bot.clouds["shop"] = cloud.Cloud("cf-secret-token", self.cfsrv.url); self.tap("v:cf"); t = self.tg.last()["text"]; [self.assertIn(x, t) for x in ("lab · Lab", "lab · Club", "shop · Lab", "shop · Club")]; self.assertEqual(len(self.bot.cf_accounts()), 4); self.tap(self.button("www")); self.assertIn("sửa chữ", self.tg.last()["text"])
     def test_roll_back_needs_the_button_and_works_once(self):
         self.tap("v:cf"); self.tap(self.button("www")); self.tap(self.button("Về bản")); self.assertEqual(self.posts, []); go = self.button("Chuyển về"); self.tap(go); self.assertEqual(self.posts[0]["versions"], [{"percentage": 100, "version_id": V1}]); self.assertNotIn("force", self.posts[0]); self.assertIn("✅", self.tg.last()["text"]); self.tap(go); self.assertEqual(len(self.posts), 1)
     def test_no_roll_back_after_someone_deployed(self): self.tap("v:cf"); self.tap(self.button("www")); self.tap(self.button("Về bản")); go = self.button("Chuyển về"); self.live.insert(0, "33333333-0000-4000-8000-000000000003"); self.tap(go); self.assertEqual(self.posts, []); self.assertIn("bản khác", self.tg.last()["text"])
